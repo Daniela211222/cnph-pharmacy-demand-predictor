@@ -23,31 +23,15 @@ st.markdown(
             background-color: #f4f7f5;
             color: #1a2e22;
         }
-        .block-container {
-            padding-top: 2rem;
-            padding-bottom: 2.5rem;
-            padding-left: 3.5rem;
-            padding-right: 3.5rem;
-        }
-        @media (max-width: 768px) {
-            .block-container {
-                padding-left: 1.5rem;
-                padding-right: 1.5rem;
-            }
-        }
         [data-testid="stSidebar"] {
             background: linear-gradient(180deg, #ebf2ed 0%, #dfece3 100%);
             border-right: 1px solid #c5d6ca;
-        }
-        [data-testid="stSidebar"] > div:first-child {
-            padding-left: 1.25rem;
-            padding-right: 1.25rem;
         }
         .dash-card {
             background-color: #ffffff;
             border: 1px solid #dce7df;
             border-radius: 14px;
-            padding: 22px 28px;
+            padding: 20px 22px;
             box-shadow: 0 2px 10px rgba(25, 135, 84, 0.04);
             margin-top: 6px;
             margin-bottom: 16px;
@@ -73,7 +57,7 @@ st.markdown(
         }
         .stTabs [data-baseweb="tab-list"] {
             gap: 10px;
-            padding: 4px 4px 6px 4px;
+            padding: 4px 2px 6px 2px;
             margin-bottom: 6px;
         }
         .stTabs [data-baseweb="tab"] {
