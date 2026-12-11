@@ -56,24 +56,25 @@ st.markdown(
             margin-top: 4px;
         }
         .stTabs [data-baseweb="tab-list"] {
-            gap: 14px;
+            gap: 18px;
             padding: 6px 12px 8px 12px;
             margin-bottom: 8px;
+            border-bottom: 1px solid #dce7df;
         }
         .stTabs [data-baseweb="tab"] {
-            background-color: #ffffff;
-            border: 1px solid #d5e2d9;
-            border-radius: 10px 10px 0 0;
-            padding: 10px 28px;
-            color: #264231;
+            background: transparent !important;
+            background-color: transparent !important;
+            border: none !important;
+            padding: 10px 20px;
+            color: #3f5c4a;
             font-weight: 600;
         }
         .stTabs [aria-selected="true"] {
-            background: #ffffff !important;
-            background-color: #ffffff !important;
+            background: transparent !important;
+            background-color: transparent !important;
             color: #146c43 !important;
             font-weight: 700 !important;
-            border-color: #c5d6ca !important;
+            border: none !important;
             border-bottom: 3px solid #198754 !important;
         }
         .stTabs [data-baseweb="tab-highlight"] {
