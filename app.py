@@ -69,11 +69,16 @@ st.markdown(
             font-weight: 600;
         }
         .stTabs [aria-selected="true"] {
-            background: #198754 !important;
+            background: #ffffff !important;
+            background-color: #ffffff !important;
+            color: #146c43 !important;
+            font-weight: 700 !important;
+            border-color: #c5d6ca !important;
+            border-bottom: 3px solid #198754 !important;
+        }
+        .stTabs [data-baseweb="tab-highlight"] {
             background-color: #198754 !important;
-            color: #ffffff !important;
-            border-color: #198754 !important;
-            box-shadow: 0 2px 8px rgba(25, 135, 84, 0.18);
+            height: 3px !important;
         }
     </style>
     """,
