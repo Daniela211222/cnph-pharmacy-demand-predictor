@@ -15,30 +15,31 @@ st.set_page_config(
     layout="wide",
 )
 
-# CNPH Logo Palette: Deep Hospital Green (#005a2b), Crimson Red (#c82333), Soft Sage/Crimson Tints
+# CNPH Logo Palette (Lightened): Hospital Green (#198754 / #005a2b), Crimson Red (#c82333), Soft Sage Tints
 st.markdown(
     """
     <style>
         .stApp {
-            background-color: #eef3ef;
+            background-color: #f4f7f5;
             color: #1a2e22;
         }
         [data-testid="stSidebar"] {
-            background: linear-gradient(180deg, #e3ede6 0%, #d4e3d8 100%);
-            border-right: 1px solid #b7cbbd;
+            background: linear-gradient(180deg, #ebf2ed 0%, #dfece3 100%);
+            border-right: 1px solid #c5d6ca;
         }
         .dash-card {
             background-color: #ffffff;
-            border: 1px solid #d5e2d9;
+            border: 1px solid #dce7df;
             border-radius: 14px;
-            padding: 18px 20px;
-            box-shadow: 0 2px 10px rgba(0, 90, 43, 0.05);
-            margin-bottom: 14px;
+            padding: 20px 22px;
+            box-shadow: 0 2px 10px rgba(25, 135, 84, 0.04);
+            margin-top: 6px;
+            margin-bottom: 16px;
         }
         .dash-card-title {
             font-size: 0.78rem;
             font-weight: 700;
-            color: #4f6b59;
+            color: #546e5e;
             text-transform: uppercase;
             letter-spacing: 0.05em;
             margin-bottom: 6px;
@@ -46,30 +47,33 @@ st.markdown(
         .dash-card-value {
             font-size: 1.5rem;
             font-weight: 800;
-            color: #0f2418;
+            color: #13291c;
             line-height: 1.2;
         }
         .dash-card-sub {
             font-size: 0.8rem;
-            color: #5a7363;
+            color: #607a6a;
             margin-top: 4px;
         }
         .stTabs [data-baseweb="tab-list"] {
-            gap: 8px;
+            gap: 10px;
+            padding: 4px 2px 6px 2px;
+            margin-bottom: 6px;
         }
         .stTabs [data-baseweb="tab"] {
             background-color: #ffffff;
             border: 1px solid #d5e2d9;
             border-radius: 10px 10px 0 0;
-            padding: 8px 16px;
-            color: #1f3a29;
+            padding: 10px 20px;
+            color: #264231;
             font-weight: 600;
         }
         .stTabs [aria-selected="true"] {
-            background: #005a2b !important;
-            background-color: #005a2b !important;
+            background: #198754 !important;
+            background-color: #198754 !important;
             color: #ffffff !important;
-            border-color: #005a2b !important;
+            border-color: #198754 !important;
+            box-shadow: 0 2px 8px rgba(25, 135, 84, 0.18);
         }
     </style>
     """,
@@ -78,7 +82,7 @@ st.markdown(
 
 CSV_FILENAME = "CNPH_Official_Datas.csv"
 
-PALETTE = ["#005a2b", "#c82333", "#2e8b57", "#e04856", "#1b4332", "#6c757d"]
+PALETTE = ["#198754", "#dc3545", "#2ea069", "#e35d6a", "#0f683e", "#6c757d"]
 
 MODEL_COLORS = {
     "ARIMA": "#82ccfa",
@@ -114,11 +118,6 @@ def auto_classify_medicine(med_name: str, dosage_form: str) -> tuple[str, str, s
         "vial", "ampoule", "ampule", "iv", "intravenous", "infusion",
         "injection", "inj", "nebul", "icu", "ward",
     ]
-    outbreak_seasonal_keywords = [
-        "rabies", "dengue", "paracetamol", "acetaminophen", "ibuprofen",
-        "amoxicillin", "azithromycin", "cefixime", "ceftriaxone", "ors",
-        "oral rehydration", "cough", "cold", "antipyretic", "antibiotic",
-    ]
 
     if any(k in text for k in vital_keywords):
         ven = "Vital (V - Never Stockout)"
@@ -137,7 +136,6 @@ def auto_classify_medicine(med_name: str, dosage_form: str) -> tuple[str, str, s
         service = "General & Outpatient"
         care_focus = "Balanced (Inpatient + Outpatient)"
 
-    seasonal_tag = "High Seasonal / Outbreak Sensitivity" if any(k in text for k in outbreak_seasonal_keywords) else "Standard / Steady Pattern"
     return ven, service, care_focus
 
 
@@ -484,7 +482,7 @@ def make_ring_gauge(pct_value: float, title: str, color: str) -> go.Figure:
         text=f"<b>{val:.1f}%</b>",
         x=0.5,
         y=0.5,
-        font=dict(size=18, color="#0f2418"),
+        font=dict(size=18, color="#13291c"),
         showarrow=False,
     )
     fig.update_layout(
@@ -513,11 +511,11 @@ def style_chart_theme(fig: go.Figure, height: int = 360) -> go.Figure:
 
 st.markdown(
     """
-    <div class="dash-card" style="border-left: 6px solid #005a2b;">
-        <div style="font-size:1.5rem; font-weight:800; color:#005a2b;">
+    <div class="dash-card" style="border-left: 6px solid #198754;">
+        <div style="font-size:1.5rem; font-weight:800; color:#146c43;">
             Camarines Norte Provincial Hospital (CNPH) Pharmacy Consumption &amp; Demand Predictor
         </div>
-        <div style="font-size:0.88rem; color:#4f6b59; margin-top:4px;">
+        <div style="font-size:0.88rem; color:#546e5e; margin-top:4px;">
             Monthly consumption tracking, multi-model forecasting, VEN &amp; inpatient prioritization, and outbreak-aware Monte Carlo risk simulation
         </div>
     </div>
@@ -887,7 +885,7 @@ with tab3:
     with c1:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:10px; background:#f7fbf8;">
+            <div class="dash-card" style="margin-bottom:10px; background:#f8fbf9;">
                 <div class="dash-card-title">Best Forecast Formula</div>
                 <div class="dash-card-value">{info['Best_Model']}</div>
                 <div class="dash-card-sub">Priority Z: {effective_z:.2f} | {selected_ven.split(' ')[0]}</div>
@@ -898,7 +896,7 @@ with tab3:
     with c2:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:10px; background:#f7fbf8;">
+            <div class="dash-card" style="margin-bottom:10px; background:#f8fbf9;">
                 <div class="dash-card-title">Past Forecast Error (MAPE)</div>
                 <div class="dash-card-value">{info['MAPE']:.2f}%</div>
                 <div class="dash-card-sub">Lower percentage means closer fit</div>
@@ -909,7 +907,7 @@ with tab3:
     with c3:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:10px; background:#f7fbf8;">
+            <div class="dash-card" style="margin-bottom:10px; background:#f8fbf9;">
                 <div class="dash-card-title">Surge-Aware Need ({selected_pred_month or 'N/A'})</div>
                 <div class="dash-card-value">{pred_need_text}</div>
                 <div class="dash-card-sub">Adj. 3M Demand: {next_3m_demand:,.0f} units</div>
@@ -924,7 +922,7 @@ with tab3:
         y="Units",
         color="Series",
         markers=True,
-        color_discrete_map={"Historical": "#005a2b", "Forecast": "#c82333"},
+        color_discrete_map={"Historical": "#198754", "Forecast": "#dc3545"},
         title=f"Historical vs. Forecasted Monthly Consumption: {chosen_label}",
     )
     st.plotly_chart(style_chart_theme(fig_ts, height=330), width="stretch")
@@ -937,7 +935,7 @@ with tab3:
     with b1:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:12px; background:#f7fbf8;">
+            <div class="dash-card" style="margin-bottom:12px; background:#f8fbf9;">
                 <div class="dash-card-title">Extra Backup Stock (Safety Stock)</div>
                 <div class="dash-card-value">{safety_stock:,} units</div>
                 <div class="dash-card-sub">Floor: {min_emergency_floor:,} units</div>
@@ -948,7 +946,7 @@ with tab3:
     with b2:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:12px; background:#f7fbf8;">
+            <div class="dash-card" style="margin-bottom:12px; background:#f8fbf9;">
                 <div class="dash-card-title">Reorder Level (ROP)</div>
                 <div class="dash-card-value">{rop:,} units</div>
                 <div class="dash-card-sub">{selected_service}</div>
@@ -959,7 +957,7 @@ with tab3:
     with b3:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:12px; background:#fff5f5; border-color:#f5c2c7;">
+            <div class="dash-card" style="margin-bottom:12px; background:#fff7f7; border-color:#f5c2c7;">
                 <div class="dash-card-title" style="color:#c82333;">Inpatient / Vital Reserve Alert</div>
                 <div class="dash-card-value" style="color:#c82333;">{inpatient_ringfence:,} units</div>
                 <div class="dash-card-sub">Ring-fence for admitted/ER care</div>
@@ -971,22 +969,22 @@ with tab3:
     g1, g2, g3, g4 = st.columns(4)
     with g1:
         st.plotly_chart(
-            make_ring_gauge(model_acc_pct, "Model Accuracy", "#005a2b"),
+            make_ring_gauge(model_acc_pct, "Model Accuracy", "#198754"),
             width="stretch",
         )
     with g2:
         st.plotly_chart(
-            make_ring_gauge(stockout_risk, "Chance of Running Out", "#c82333"),
+            make_ring_gauge(stockout_risk, "Chance of Running Out", "#dc3545"),
             width="stretch",
         )
     with g3:
         st.plotly_chart(
-            make_ring_gauge(overstock_risk, "Chance of Excess Stock", "#2e8b57"),
+            make_ring_gauge(overstock_risk, "Chance of Excess Stock", "#2ea069"),
             width="stretch",
         )
     with g4:
         st.plotly_chart(
-            make_ring_gauge(balanced_cushion, "Balanced Cushion", "#1b4332"),
+            make_ring_gauge(balanced_cushion, "Balanced Cushion", "#0f683e"),
             width="stretch",
         )
 
@@ -996,20 +994,20 @@ with tab3:
             x=total_sim_demand,
             nbinsx=45,
             name="Simulated 3-Month Demand (With Surge)",
-            marker_color="#005a2b",
+            marker_color="#198754",
         )
     )
     fig_mc.add_vline(
         x=rop,
         line_dash="dot",
-        line_color="#c82333",
+        line_color="#dc3545",
         annotation_text=f"Reorder Level ({rop:,})",
         annotation_position="top left",
     )
     fig_mc.add_vline(
         x=starting_inv,
         line_dash="dash",
-        line_color="#1b4332",
+        line_color="#0f683e",
         annotation_text=f"Starting Stock ({starting_inv:,})",
         annotation_position="top right",
     )
