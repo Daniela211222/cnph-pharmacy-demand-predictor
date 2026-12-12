@@ -97,6 +97,7 @@ MODEL_COLORS = {
 }
 
 SERVICE_WEIGHTS = {
+    "Hemodialysis / Renal Care (Priority)": 1.22,
     "Emergency, Trauma & Animal Bite (ABTC)": 1.20,
     "Inpatient Wards, ICU & Surgery": 1.15,
     "OB-Gyne & Pediatrics": 1.10,
@@ -111,7 +112,7 @@ VEN_DEFAULT_Z = {
 
 PATIENT_TYPE_OPTIONS = [
     "All (Inpatient & Outpatient)",
-    "Inpatient (Priority)",
+    "Inpatient & Hemodialysis (Priority)",
     "Outpatient",
 ]
 
@@ -122,13 +123,25 @@ def _clean_text_series(series: pd.Series, fallback: str = "Unspecified") -> pd.S
     return cleaned
 
 
-def classify_patient_type(med_name: str, dosage_form: str) -> str:
-    """Classify medicine as Inpatient (admitted/ward/ER) or Outpatient (discharge/take-home/clinic)."""
+def is_hemodialysis_med(med_name: str, dosage_form: str) -> bool:
     text = f"{med_name} {dosage_form}".lower()
+    hemo_keywords = [
+        "hemodialysis", "haemodialysis", "dialysis", "renal", "epoetin",
+        "erythropoietin", "bicarbonate", "acid concentrate", "iron sucrose",
+        "sevelamer", "calcium acetate", "calcitriol", "heparin",
+    ]
+    return any(k in text for k in hemo_keywords)
+
+
+def classify_patient_type(med_name: str, dosage_form: str) -> str:
+    """Classify medicine as Inpatient & Hemodialysis (priority) or Outpatient."""
+    text = f"{med_name} {dosage_form}".lower()
+    if is_hemodialysis_med(med_name, dosage_form):
+        return "Inpatient & Hemodialysis"
     inpatient_markers = [
         "vial", "ampoule", "ampule", "iv", "intravenous", "infusion",
         "injection", "inj", "nebul", "icu", "ward", "dextrose",
-        "normal saline", "lactated ringer", "heparin", "dopamine",
+        "normal saline", "lactated ringer", "dopamine",
         "norepinephrine", "epinephrine", "atropine", "tetanus", "rabies",
     ]
     if any(k in text for k in inpatient_markers):
@@ -136,8 +149,17 @@ def classify_patient_type(med_name: str, dosage_form: str) -> str:
     return "Outpatient"
 
 
-def auto_classify_medicine(med_name: str, dosage_form: str) -> tuple[str, str, str, str]:
-    """Infer default VEN tier, primary hospital service, inpatient priority, and patient type."""
+def get_dosage_risk_tier(dosage_form: str) -> str:
+    df_low = str(dosage_form).lower()
+    if any(k in df_low for k in ["iv", "fluid", "infusion", "solution", "dextrose", "saline", "ringer"]):
+        return "IV Fluid / Reject & Damage Risk"
+    if any(k in df_low for k in ["vial", "ampoule", "ampule", "inj"]):
+        return "Vial / Breakage & Empty Vial Risk"
+    return "Standard / Expiry & Budget Risk"
+
+
+def auto_classify_medicine(med_name: str, dosage_form: str) -> tuple[str, str, str, str, float]:
+    """Infer default VEN tier, service, care focus, patient type, and estimated unit price (₱)."""
     text = f"{med_name} {dosage_form}".lower()
     patient_type = classify_patient_type(med_name, dosage_form)
 
@@ -152,7 +174,12 @@ def auto_classify_medicine(med_name: str, dosage_form: str) -> tuple[str, str, s
         "injection", "inj", "nebul", "icu", "ward",
     ]
 
-    if any(k in text for k in vital_keywords):
+    if is_hemodialysis_med(med_name, dosage_form):
+        ven = "Vital (V - Never Stockout)"
+        service = "Hemodialysis / Renal Care (Priority)"
+        care_focus = "Inpatient & ER Priority"
+        est_price = 850.0
+    elif any(k in text for k in vital_keywords):
         ven = "Vital (V - Never Stockout)"
         service = (
             "Emergency, Trauma & Animal Bite (ABTC)"
@@ -160,23 +187,26 @@ def auto_classify_medicine(med_name: str, dosage_form: str) -> tuple[str, str, s
             else "Inpatient Wards, ICU & Surgery"
         )
         care_focus = "Inpatient & ER Priority"
+        est_price = 320.0
     elif any(k in text for k in inpatient_keywords) or patient_type == "Inpatient":
         ven = "Essential (E - High Priority)"
         service = "Inpatient Wards, ICU & Surgery"
         care_focus = "Inpatient & ER Priority"
+        est_price = 140.0
     else:
         ven = "Essential (E - High Priority)"
         service = "General & Outpatient"
         care_focus = "Outpatient / General"
+        est_price = 35.0
 
-    return ven, service, care_focus, patient_type
+    return ven, service, care_focus, patient_type, est_price
 
 
 def _matches_patient_filter(patient_type: str, patient_filter: str) -> bool:
     if patient_filter == "All (Inpatient & Outpatient)":
         return True
     if patient_filter.startswith("Inpatient"):
-        return patient_type == "Inpatient"
+        return patient_type in ("Inpatient", "Inpatient & Hemodialysis")
     if patient_filter.startswith("Outpatient"):
         return patient_type == "Outpatient"
     return True
@@ -315,7 +345,6 @@ def get_top_by_dosage_form(
     mask = sub["Patient_Type"].apply(lambda pt: _matches_patient_filter(pt, patient_filter))
     sub = sub[mask].copy()
 
-    # Per-medicine aggregation & sorting
     ranked = (
         sub.groupby(["Item Code", "Medicine_Name", "Dosage_Form", "Patient_Type", "Status"], as_index=False)["Qty."]
         .sum()
@@ -383,7 +412,6 @@ def forecast_all_medicines(monthly_df: pd.DataFrame, max_horizon: int = 36) -> d
         )
         full_series = item_sub.reindex(all_periods, fill_value=0.0).astype(float)
 
-        # Use up to the most recent 12 months as the training window
         train_series = full_series.tail(12)
         y = train_series.values.astype(float)
         n = len(y)
@@ -463,7 +491,7 @@ def forecast_all_medicines(monthly_df: pd.DataFrame, max_horizon: int = 36) -> d
         if np.isnan(train_std) or train_std == 0.0:
             train_std = max(float(np.mean(preds[:3])) * 0.15, 1.0)
 
-        default_ven, default_service, default_care, default_patient_type = auto_classify_medicine(
+        default_ven, default_service, default_care, default_patient_type, est_price = auto_classify_medicine(
             str(item["Medicine_Name"]), str(item["Dosage_Form"])
         )
 
@@ -476,6 +504,8 @@ def forecast_all_medicines(monthly_df: pd.DataFrame, max_horizon: int = 36) -> d
             "Default_Service": default_service,
             "Default_Care": default_care,
             "Default_Patient_Type": default_patient_type,
+            "Default_Price": est_price,
+            "Dosage_Risk_Tier": get_dosage_risk_tier(str(item["Dosage_Form"])),
             "MA_MAPE": round(float(ma_mape), 2) if not np.isnan(ma_mape) else 999.0,
             "ES_MAPE": round(float(es_mape), 2) if not np.isnan(es_mape) else 999.0,
             "ARIMA_MAPE": round(float(arima_mape), 2) if not np.isnan(arima_mape) else 999.0,
@@ -681,7 +711,7 @@ st.markdown(
             Camarines Norte Provincial Hospital (CNPH) Pharmacy Consumption &amp; Demand Predictor
         </div>
         <div style="font-size:0.88rem; color:#546e5e; margin-top:4px;">
-            Monthly consumption tracking by dosage form &amp; patient type, multi-model forecasting, inpatient priority, and outbreak-aware Monte Carlo risk simulation
+            Monthly consumption by dosage form &amp; patient type, hemodialysis &amp; IV fluid priority, multi-model forecasting, and risk-aware Monte Carlo simulation
         </div>
     </div>
     """,
@@ -718,7 +748,6 @@ available_hist_months = sorted(monthly_df["Month_Str"].dropna().unique().tolist(
 available_dosage_forms = sorted(_clean_text_series(monthly_df["Dosage_Form"], "Unspecified").unique().tolist())
 dosage_form_options = ["All Dosage Forms (Grouped)"] + available_dosage_forms
 
-# Only allow months strictly after both the latest historical month AND the current real-world month
 fc_sample = next(iter(forecast_dict.values()))["Forecast"]
 future_only_df = fc_sample[fc_sample["Month_Period"] > cutoff_period]
 available_pred_months = sorted(future_only_df["Month_Str"].dropna().unique().tolist())
@@ -745,24 +774,26 @@ else:
 st.sidebar.divider()
 st.sidebar.markdown("### Patient Type & Dosage Form Filters")
 selected_patient_filter = st.sidebar.selectbox(
-    "Patient Category (Inpatient vs. Outpatient)",
+    "Patient Category (Inpatient / Hemodialysis vs. Outpatient)",
     options=PATIENT_TYPE_OPTIONS,
     index=0,
-    help="Inpatient = priority; Outpatient",
+    help="Inpatient & Hemodialysis are prioritized; Outpatient = take-home / discharge.",
 )
 selected_dosage_form = st.sidebar.selectbox(
     "Dosage Form Category",
     options=dosage_form_options,
     index=0,
-    help="Group by all dosage forms or filter to a specific dosage form (e.g., VIAL, TABLET, CAPSULE).",
+    help="Group by all dosage forms or filter to a specific dosage form (e.g., VIAL, IV FLUIDS, TABLET).",
 )
+
+suggested_top_n = 20 if any(w in selected_dosage_form.lower() for w in ["iv", "fluid", "infusion"]) else 10
 top_n_per_form = st.sidebar.slider(
     "Top N per Dosage Form",
     min_value=1,
     max_value=30,
-    value=10,
+    value=suggested_top_n,
     step=1,
-    help="Set how many top medicines to show per dosage form (e.g., 8 for vials, 20 for meds).",
+    help="Set how many top medicines to show per dosage form (e.g., Top 20 for IV fluids, Top 8 for vials).",
 )
 
 st.sidebar.divider()
@@ -775,7 +806,7 @@ surge_uplift_pct = st.sidebar.slider(
     150,
     25,
     step=5,
-    help="Extra percentage demand during seasonal illness or outbreak spikes (e.g., dengue, flu, animal bites).",
+    help="Extra percentage demand during seasonal illness or outbreak spikes.",
 )
 outbreak_prob_pct = st.sidebar.slider(
     "Likelihood of Outbreak / Spike (%)",
@@ -789,7 +820,7 @@ outbreak_prob_pct = st.sidebar.slider(
 st.sidebar.divider()
 st.sidebar.markdown("### Monte Carlo Simulation")
 st.sidebar.subheader("Stock Risk & Buffer Settings (Next 3 Months)")
-st.sidebar.caption("Adjust these to test how delivery delays, VEN priority, and safety cushions affect stock.")
+st.sidebar.caption("Delivery delay, shrinkage, expiry, inflation, and budget rules.")
 
 n_sims = st.sidebar.slider(
     "Number of 'What-If' Scenarios",
@@ -797,7 +828,7 @@ n_sims = st.sidebar.slider(
     30000,
     10000,
     step=1000,
-    help="How many random demand and delivery scenarios the system simulates. 10,000 is recommended.",
+    help="How many random demand and delivery scenarios the system simulates.",
 )
 avg_lead_days = st.sidebar.slider(
     "Usual Delivery Time (Days)",
@@ -805,7 +836,7 @@ avg_lead_days = st.sidebar.slider(
     21.0,
     5.0,
     step=0.5,
-    help="Average number of days it takes for a restock order to arrive after ordering.",
+    help="Average number of days it takes for a restock order to arrive (Delivery Delay).",
 )
 std_lead_days = st.sidebar.slider(
     "Delivery Delay Variation (Days)",
@@ -813,22 +844,59 @@ std_lead_days = st.sidebar.slider(
     7.0,
     1.5,
     step=0.5,
-    help="How much arrival times can bounce around (early or late) compared to the usual delivery time.",
+    help="Variation in delivery arrival days.",
 )
 base_z_score = st.sidebar.slider(
     "Base Safety Stock Z-Score (Non-Essential / General)",
     1.0,
-    2.58,
+    3.09,
     1.65,
     step=0.05,
-    help="Baseline buffer factor used when not overridden by Vital or Inpatient priority rules.",
+    help="Baseline buffer factor used when not overridden by Vital, Hemodialysis, or Inpatient priority.",
+)
+
+st.sidebar.divider()
+st.sidebar.markdown("### Client & Operational Risks")
+shrinkage_rate_pct = st.sidebar.slider(
+    "Supply Shrinkage & Defect Rate (%)",
+    0.0,
+    25.0,
+    3.5,
+    step=0.5,
+    help="Combined loss from Damaged delivery, Returned & Recalled batches, Empty Vials, and Rejected Fluids.",
+)
+shelf_life_months = st.sidebar.slider(
+    "Shelf-Life / Expiry Window (Months)",
+    3,
+    36,
+    12,
+    step=1,
+    help="Used to estimate potential Expired / Excess stock over the medicine's shelf-life window.",
+)
+enforce_half_year_cap = st.sidebar.toggle(
+    "Enforce 50% Half-Year Budget Limit",
+    value=False,
+    help="Simulates half-year budget tightening on non-exempt orders after inflation.",
+)
+annual_inflation_pct = st.sidebar.slider(
+    "Estimated Annual Inflation (%)",
+    0.0,
+    30.0,
+    5.2,
+    step=0.2,
+    help="Price increase multiplier applied when computing inflation-adjusted budget.",
+)
+exempt_prio_from_cap = st.sidebar.checkbox(
+    "Prioritize Inpatient & Hemodialysis (Exempt from Budget Cap)",
+    value=True,
+    help="Must-have Inpatient & Hemodialysis / Vital meds bypass the budget cap so they do not run out.",
 )
 
 form_tag = "By Dosage Form" if selected_dosage_form == "All Dosage Forms (Grouped)" else selected_dosage_form
 patient_tag = (
     "All Patients"
     if selected_patient_filter == "All (Inpatient & Outpatient)"
-    else ("Inpatient Priority" if selected_patient_filter.startswith("Inpatient") else "Outpatient")
+    else ("Inpatient & Hemo Priority" if selected_patient_filter.startswith("Inpatient") else "Outpatient")
 )
 
 pred_tab_label = (
@@ -850,7 +918,7 @@ with tab1:
         f"Top {top_n_per_form} Consumed Medicines ({patient_tag} · {form_tag}) in {selected_hist_month}"
     )
     if selected_patient_filter.startswith("Inpatient"):
-        st.caption("Prioritized view: Inpatient medicines sorted per medicine by consumption.")
+        st.caption("Prioritized view: Inpatient & Hemodialysis medicines sorted per medicine by consumption.")
     elif selected_patient_filter.startswith("Outpatient"):
         st.caption("Outpatient view: Take-home medicines sorted per medicine by consumption.")
 
@@ -1020,13 +1088,13 @@ with tab3:
 
     st.markdown("#### Hospital Priority, Patient Type & VEN Policy Settings")
     p1, p2, p3, p4, p5 = st.columns(5)
-    pt_choices = ["Inpatient", "Outpatient"]
+    pt_choices = ["Inpatient & Hemodialysis", "Inpatient", "Outpatient"]
     with p1:
         selected_pt_type = st.selectbox(
             "Patient Type",
             options=pt_choices,
             index=pt_choices.index(info["Default_Patient_Type"]),
-            help="Inpatient = naka-confine (priority); Outpatient = nakalabas na / bumibili sa pharmacy.",
+            help="Inpatient & Hemodialysis are top priority; Outpatient = take-home / discharge.",
         )
     ven_options = list(VEN_DEFAULT_Z.keys())
     with p2:
@@ -1034,7 +1102,7 @@ with tab3:
             "VEN Classification",
             options=ven_options,
             index=ven_options.index(info["Default_VEN"]),
-            help="Vital = cannot run out (e.g., anti-rabies vaccine, life-saving drugs); Essential = core hospital care; Non-Essential = standard/supportive.",
+            help="Vital = never stockout (e.g., hemodialysis meds, anti-rabies, life-saving drugs); Essential = high priority; Non-Essential = standard.",
         )
     service_options = list(SERVICE_WEIGHTS.keys())
     with p3:
@@ -1042,22 +1110,22 @@ with tab3:
             "Hospital Service Priority",
             options=service_options,
             index=service_options.index(info["Default_Service"]),
-            help="Prioritizes medicines tied to active CNPH clinical services.",
+            help="Prioritizes Hemodialysis / Renal Care, ER/ABTC, and Inpatient clinical services.",
         )
     care_options = [
         "Inpatient & ER Priority",
         "Balanced (Inpatient + Outpatient)",
         "Outpatient / General",
     ]
-    default_care_idx = 0 if selected_pt_type == "Inpatient" else care_options.index(info["Default_Care"])
+    default_care_idx = 0 if "Inpatient" in selected_pt_type else care_options.index(info["Default_Care"])
     with p4:
         selected_care = st.selectbox(
             "Patient Care Focus",
             options=care_options,
             index=default_care_idx,
-            help="Admitted inpatients and emergency patients receive higher stock protection than routine outpatients.",
+            help="Admitted inpatients, hemodialysis, and emergency patients receive higher stock protection.",
         )
-    default_floor = 25 if "Vital" in selected_ven else (15 if selected_pt_type == "Inpatient" else 5)
+    default_floor = 30 if "Hemodialysis" in selected_pt_type or "Vital" in selected_ven else (15 if "Inpatient" in selected_pt_type else 5)
     with p5:
         min_emergency_floor = st.number_input(
             "Minimum Emergency Floor (Units)",
@@ -1065,21 +1133,43 @@ with tab3:
             max_value=5000,
             value=default_floor,
             step=5,
-            help="Minimum reserve threshold so critical items never drop too low even during low-usage months.",
+            help="Minimum reserve threshold so priority items never drop too low.",
         )
 
-    # Effective Z-score and multipliers from VEN, Service, Patient Type, and Care priority
-    inpatient_prio_mult = 1.15 if selected_pt_type == "Inpatient" else 1.00
-    if "Vital" in selected_ven:
+    u1, u2 = st.columns(2)
+    with u1:
+        unit_price_php = st.number_input(
+            "Unit Price (₱)",
+            min_value=0.0,
+            max_value=500000.0,
+            value=float(info["Default_Price"]),
+            step=5.0,
+            help="Used to compute inflation-adjusted required budget and half-year budget cap impact.",
+        )
+    with u2:
+        st.text_input(
+            "Dosage Risk Tier (Auto)",
+            value=f"{info['Dosage_Form']} · {info['Dosage_Risk_Tier']}",
+            disabled=True,
+        )
+
+    is_prio_item = (
+        "Hemodialysis" in selected_pt_type
+        or "Hemodialysis" in selected_service
+        or "Vital" in selected_ven
+    )
+    inpatient_prio_mult = 1.18 if "Hemodialysis" in selected_pt_type else (1.15 if "Inpatient" in selected_pt_type else 1.00)
+
+    if is_prio_item:
         effective_z = 3.09
-    elif selected_pt_type == "Inpatient" or "Essential" in selected_ven:
-        effective_z = max(base_z_score, 2.33 if (selected_pt_type == "Inpatient" or "Inpatient" in selected_care) else 2.05)
+    elif "Essential" in selected_ven:
+        effective_z = max(base_z_score, 2.33 if "Inpatient" in selected_care else 2.05)
     else:
         effective_z = base_z_score
 
     service_mult = SERVICE_WEIGHTS[selected_service]
     care_mult = (1.15 if selected_care == "Inpatient & ER Priority" else (1.05 if "Balanced" in selected_care else 1.0)) * inpatient_prio_mult
-    inpatient_share = 0.75 if selected_pt_type == "Inpatient" else (0.50 if "Balanced" in selected_care else 0.25)
+    inpatient_share = 0.80 if "Hemodialysis" in selected_pt_type else (0.75 if "Inpatient" in selected_pt_type else 0.25)
 
     if selected_pred_month:
         pred_target_val = info["Forecast"].loc[
@@ -1135,12 +1225,34 @@ with tab3:
         (avg_lead_days * (daily_demand_std**2))
         + (((daily_demand * 3) ** 2) * (std_lead_days**2)),
     )
-    safety_stock = int(max(min_emergency_floor, np.ceil(effective_z * np.sqrt(var_term))))
-    rop = int(max(min_emergency_floor, np.ceil(daily_demand * avg_lead_days * 3 + safety_stock)))
-    inpatient_ringfence = int(np.ceil(rop * inpatient_share))
-    starting_inv = int(rop + safety_stock)
+    shrinkage_factor = 1.0 - (shrinkage_rate_pct / 100.0)
+    safe_shrinkage = max(0.50, shrinkage_factor)
 
-    # Monte Carlo simulation incorporating seasonal/outbreak surge shocks + delivery delay
+    raw_safety_stock = max(min_emergency_floor, np.ceil(effective_z * np.sqrt(var_term)))
+    safety_stock = int(np.ceil(raw_safety_stock / safe_shrinkage))
+    rop = int(max(min_emergency_floor, np.ceil((daily_demand * avg_lead_days * 3 + safety_stock) / safe_shrinkage)))
+    inpatient_ringfence = int(np.ceil(rop * inpatient_share))
+
+    # Budget & Inflation calculations (3-month & half-year budget cap)
+    inflation_mult = 1.0 + (annual_inflation_pct / 100.0) * (3.0 / 12.0)
+    full_3m_order_units = max(0.0, next_3m_demand + safety_stock - inpatient_ringfence * 0.25)
+    required_budget_php = full_3m_order_units * unit_price_php * inflation_mult
+
+    # Half-year budget cap (50% of 6-month baseline cost -> scaled to 3-month window)
+    half_year_cap_php = (monthly_mean * 6.0 * unit_price_php) * 0.50 * 0.50
+    is_exempt_from_cap = exempt_prio_from_cap and (is_prio_item or "Inpatient" in selected_pt_type)
+
+    if enforce_half_year_cap and not is_exempt_from_cap and unit_price_php > 0:
+        affordable_units = half_year_cap_php / (unit_price_php * inflation_mult)
+        effective_order_units = min(full_3m_order_units, max(0.0, affordable_units))
+        budget_note = "Capped by 50% Half-Year Budget"
+    else:
+        effective_order_units = full_3m_order_units
+        budget_note = "Exempt (Inpatient/Hemo/Vital)" if (enforce_half_year_cap and is_exempt_from_cap) else "Full Order Target"
+
+    starting_inv = int(round(effective_order_units + safety_stock))
+
+    # Monte Carlo simulation: Demand + Outbreak Surge + Delivery Delay + Shrinkage (Damaged/Recalled/Empty Vials/Rejected Fluids)
     np.random.seed(42)
     sim_monthly = np.maximum(0.0, np.random.normal(monthly_mean, monthly_std, (n_sims, 3)))
     outbreak_draws = np.random.rand(n_sims) < (outbreak_prob_pct / 100.0)
@@ -1151,9 +1263,23 @@ with tab3:
     delay_extra = np.maximum(0.0, (sim_lt - 7.0) * 0.05 * (total_sim_demand / 3.0))
     total_sim_demand = total_sim_demand + delay_extra
 
-    outcomes = starting_inv - total_sim_demand
+    # Random batch shrinkage around configured shrinkage rate
+    sim_shrink = np.clip(
+        np.random.normal(shrinkage_rate_pct / 100.0, max(0.005, (shrinkage_rate_pct / 100.0) * 0.35), n_sims),
+        0.0,
+        0.50,
+    )
+    usable_starting_inv = starting_inv * (1.0 - sim_shrink)
+
+    outcomes = usable_starting_inv - total_sim_demand
     stockout_risk = float(np.mean(outcomes < 0) * 100)
-    overstock_risk = float(np.mean(outcomes > starting_inv * 0.5) * 100)
+
+    # Expiry / Overstock risk over shelf-life window
+    shelf_3m_ratio = max(1.0, shelf_life_months / 3.0)
+    expiry_horizon_demand = total_sim_demand * shelf_3m_ratio
+    expiry_mask = outcomes > (starting_inv * 0.5)
+    overstock_risk = float(np.mean(expiry_mask) * 100)
+    projected_expired_units = int(round(np.mean(np.maximum(0.0, starting_inv - expiry_horizon_demand))))
     balanced_cushion = max(0.0, 100.0 - stockout_risk - overstock_risk)
     model_acc_pct = max(0.0, min(100.0, 100.0 - info["MAPE"]))
 
@@ -1205,16 +1331,16 @@ with tab3:
     st.markdown("</div>", unsafe_allow_html=True)
 
     st.markdown('<div class="dash-card">', unsafe_allow_html=True)
-    st.subheader("3-Month Stock Risk Summary, Inpatient Reserve & Buffer Levels")
+    st.subheader("3-Month Stock Risk Summary, Priority Reserve & Inflation-Adjusted Budget")
 
-    b1, b2, b3 = st.columns(3)
+    b1, b2, b3, b4 = st.columns(4)
     with b1:
         st.markdown(
             f"""
             <div class="dash-card" style="margin-bottom:12px; background:#f8fbf9;">
                 <div class="dash-card-title">Extra Backup Stock (Safety Stock)</div>
                 <div class="dash-card-value">{safety_stock:,} units</div>
-                <div class="dash-card-sub">Floor: {min_emergency_floor:,} units</div>
+                <div class="dash-card-sub">+{shrinkage_rate_pct:.1f}% Shrinkage Buffer</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1234,9 +1360,20 @@ with tab3:
         st.markdown(
             f"""
             <div class="dash-card" style="margin-bottom:12px; background:#fff7f7; border-color:#f5c2c7;">
-                <div class="dash-card-title" style="color:#c82333;">Inpatient / Vital Reserve Alert</div>
+                <div class="dash-card-title" style="color:#c82333;">Inpatient / Hemodialysis Reserve</div>
                 <div class="dash-card-value" style="color:#c82333;">{inpatient_ringfence:,} units</div>
-                <div class="dash-card-sub">Ring-fence for {selected_pt_type.lower()} care</div>
+                <div class="dash-card-sub">Ring-fenced ({selected_pt_type})</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with b4:
+        st.markdown(
+            f"""
+            <div class="dash-card" style="margin-bottom:12px; background:#f8fbf9;">
+                <div class="dash-card-title">Required Budget (w/ Inflation)</div>
+                <div class="dash-card-value">₱{required_budget_php:,.0f}</div>
+                <div class="dash-card-sub">{budget_note} (+{annual_inflation_pct:.1f}%/yr)</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1255,7 +1392,7 @@ with tab3:
         )
     with g3:
         st.plotly_chart(
-            make_ring_gauge(overstock_risk, "Chance of Excess Stock", "#2ea069"),
+            make_ring_gauge(overstock_risk, "Chance of Expiry / Excess", "#2ea069"),
             width="stretch",
         )
     with g4:
@@ -1264,12 +1401,16 @@ with tab3:
             width="stretch",
         )
 
+    st.caption(
+        f"Estimated unused/expired stock over {shelf_life_months}-month shelf-life window: ~{projected_expired_units:,} units."
+    )
+
     fig_mc = go.Figure()
     fig_mc.add_trace(
         go.Histogram(
             x=total_sim_demand,
             nbinsx=45,
-            name="Simulated 3-Month Demand (With Surge)",
+            name="Simulated 3-Month Demand (With Surge & Delay)",
             marker_color="#198754",
         )
     )
@@ -1288,7 +1429,7 @@ with tab3:
         annotation_position="top right",
     )
     fig_mc.update_layout(
-        title="Simulated 3-Month Demand Distribution ('What-If' Outbreak & Delay Runs)",
+        title="Simulated 3-Month Demand Distribution ('What-If' Surge, Delay, Shrinkage & Budget Runs)",
         xaxis_title="Simulated 3-Month Demand (Units)",
         yaxis_title="Number of Scenarios",
     )
