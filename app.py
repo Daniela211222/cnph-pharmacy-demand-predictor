@@ -232,6 +232,7 @@ def load_and_clean_data(csv_source) -> pd.DataFrame:
             status_col: "Status",
         }
     )
+    df["Dosage_Form"] = df["Dosage_Form"].astype(str).str.strip().replace("", "Unspecified")
 
     # Latest metadata per Item Code so each (Item Code, Month_Period) is strictly unique
     meta_df = (
@@ -252,17 +253,42 @@ def load_and_clean_data(csv_source) -> pd.DataFrame:
     return monthly_df
 
 
-def get_top10_for_month(monthly_df: pd.DataFrame, target_month_str: str) -> pd.DataFrame:
+def get_top_by_dosage_form(
+    monthly_df: pd.DataFrame,
+    target_month_str: str,
+    dosage_form_filter: str = "All Dosage Forms (Grouped)",
+    top_n: int = 10,
+) -> pd.DataFrame:
     sub = monthly_df[monthly_df["Month_Str"] == target_month_str].copy()
+    if dosage_form_filter != "All Dosage Forms (Grouped)":
+        sub = sub[sub["Dosage_Form"] == dosage_form_filter].copy()
+
     ranked = (
         sub.groupby(["Item Code", "Medicine_Name", "Dosage_Form", "Status"], as_index=False)["Qty."]
         .sum()
         .rename(columns={"Qty.": "Monthly_Consumption"})
-        .sort_values("Monthly_Consumption", ascending=False)
+    )
+    if ranked.empty:
+        return ranked
+
+    if dosage_form_filter == "All Dosage Forms (Grouped)":
+        ranked = (
+            ranked.sort_values(["Dosage_Form", "Monthly_Consumption"], ascending=[True, False])
+            .groupby("Dosage_Form", as_index=False, group_keys=False)
+            .head(top_n)
+            .copy()
+        )
+        ranked["Rank"] = ranked.groupby("Dosage_Form").cumcount() + 1
+        cols = ["Dosage_Form", "Rank", "Item Code", "Medicine_Name", "Status", "Monthly_Consumption"]
+        return ranked[cols].reset_index(drop=True)
+
+    ranked = (
+        ranked.sort_values("Monthly_Consumption", ascending=False)
+        .head(top_n)
         .reset_index(drop=True)
     )
     ranked.insert(0, "Rank", ranked.index + 1)
-    return ranked.head(10)
+    return ranked
 
 
 @st.cache_data
@@ -401,9 +427,16 @@ def forecast_all_medicines(monthly_df: pd.DataFrame, max_horizon: int = 36) -> d
     return results
 
 
-def predict_top10_for_month(forecast_dict: dict, target_month_str: str) -> pd.DataFrame:
+def predict_top_by_dosage_form(
+    forecast_dict: dict,
+    target_month_str: str,
+    dosage_form_filter: str = "All Dosage Forms (Grouped)",
+    top_n: int = 10,
+) -> pd.DataFrame:
     rows = []
     for code, info in forecast_dict.items():
+        if dosage_form_filter != "All Dosage Forms (Grouped)" and info["Dosage_Form"] != dosage_form_filter:
+            continue
         fc_sub = info["Forecast"][info["Forecast"]["Month_Str"] == target_month_str]
         if not fc_sub.empty:
             pred_val = float(fc_sub["Predicted_Consumption"].iloc[0])
@@ -423,17 +456,47 @@ def predict_top10_for_month(forecast_dict: dict, target_month_str: str) -> pd.Da
     df_pred = pd.DataFrame(rows)
     if df_pred.empty:
         return df_pred
+
+    if dosage_form_filter == "All Dosage Forms (Grouped)":
+        df_pred = (
+            df_pred.sort_values(["Dosage_Form", "Predicted_Consumption"], ascending=[True, False])
+            .groupby("Dosage_Form", as_index=False, group_keys=False)
+            .head(top_n)
+            .copy()
+        )
+        df_pred["Rank"] = df_pred.groupby("Dosage_Form").cumcount() + 1
+        cols = [
+            "Dosage_Form",
+            "Rank",
+            "Item Code",
+            "Medicine_Name",
+            "VEN Tier",
+            "Primary Service",
+            "Best_Model",
+            "MAPE (%)",
+            "Predicted_Consumption",
+        ]
+        return df_pred[cols].reset_index(drop=True)
+
     df_pred = (
         df_pred.sort_values("Predicted_Consumption", ascending=False)
+        .head(top_n)
         .reset_index(drop=True)
     )
     df_pred.insert(0, "Rank", df_pred.index + 1)
-    return df_pred.head(10)
+    return df_pred
 
 
-def build_model_comparison_for_month(forecast_dict: dict, target_month_str: str) -> pd.DataFrame:
+def build_model_comparison_for_month(
+    forecast_dict: dict,
+    target_month_str: str,
+    dosage_form_filter: str = "All Dosage Forms (Grouped)",
+    top_n: int = 10,
+) -> pd.DataFrame:
     rows = []
     for code, info in forecast_dict.items():
+        if dosage_form_filter != "All Dosage Forms (Grouped)" and info["Dosage_Form"] != dosage_form_filter:
+            continue
         fc_sub = info["Forecast"][info["Forecast"]["Month_Str"] == target_month_str]
         if not fc_sub.empty:
             pred_val = float(fc_sub["Predicted_Consumption"].iloc[0])
@@ -459,9 +522,33 @@ def build_model_comparison_for_month(forecast_dict: dict, target_month_str: str)
     df_comp = pd.DataFrame(rows)
     if df_comp.empty:
         return df_comp
+
+    if dosage_form_filter == "All Dosage Forms (Grouped)":
+        df_comp = (
+            df_comp.sort_values(["Dosage_Form", "_sort_consumption"], ascending=[True, False])
+            .groupby("Dosage_Form", as_index=False, group_keys=False)
+            .head(top_n)
+            .copy()
+        )
+        df_comp["Rank"] = df_comp.groupby("Dosage_Form").cumcount() + 1
+        cols = [
+            "Dosage_Form",
+            "Rank",
+            "Item Code",
+            "Medicine_Name",
+            "MA MAPE (%)",
+            "MA Accuracy (%)",
+            "ES MAPE (%)",
+            "ES Accuracy (%)",
+            "ARIMA MAPE (%)",
+            "ARIMA Accuracy (%)",
+            "Best_Model",
+        ]
+        return df_comp[cols].reset_index(drop=True)
+
     df_comp = (
         df_comp.sort_values("_sort_consumption", ascending=False)
-        .head(10)
+        .head(top_n)
         .drop(columns=["_sort_consumption"])
         .reset_index(drop=True)
     )
@@ -522,7 +609,7 @@ st.markdown(
             Camarines Norte Provincial Hospital (CNPH) Pharmacy Consumption &amp; Demand Predictor
         </div>
         <div style="font-size:0.88rem; color:#546e5e; margin-top:4px;">
-            Monthly consumption tracking, multi-model forecasting, VEN &amp; inpatient prioritization, and outbreak-aware Monte Carlo risk simulation
+            Monthly consumption tracking by dosage form, multi-model forecasting, VEN &amp; inpatient prioritization, and outbreak-aware Monte Carlo risk simulation
         </div>
     </div>
     """,
@@ -556,6 +643,8 @@ current_period = pd.Period(pd.Timestamp.now().strftime("%Y-%m"), freq="M")
 cutoff_period = max(latest_hist_period, current_period)
 
 available_hist_months = sorted(monthly_df["Month_Str"].unique())
+available_dosage_forms = sorted(monthly_df["Dosage_Form"].unique())
+dosage_form_options = ["All Dosage Forms (Grouped)"] + available_dosage_forms
 
 # Only allow months strictly after both the latest historical month AND the current real-world month
 fc_sample = next(iter(forecast_dict.values()))["Forecast"]
@@ -564,10 +653,10 @@ available_pred_months = sorted(future_only_df["Month_Str"].unique())
 
 st.sidebar.header("Selection & Simulation Controls")
 selected_hist_month = st.sidebar.selectbox(
-    "Past Month to View (Top 10 Used)",
+    "Past Month to View (Consumed)",
     options=available_hist_months,
     index=len(available_hist_months) - 1,
-    help="Pick a recorded month to see which 10 medicines had the highest consumption.",
+    help="Pick a recorded month to see top consumed medicines by dosage form.",
 )
 
 if not available_pred_months:
@@ -580,6 +669,23 @@ else:
         index=0,
         help="Pick an upcoming month to see predicted medicine demand.",
     )
+
+st.sidebar.divider()
+st.sidebar.markdown("### Dosage Form Ranking Settings")
+selected_dosage_form = st.sidebar.selectbox(
+    "Dosage Form Category",
+    options=dosage_form_options,
+    index=0,
+    help="Group by all dosage forms or filter to a specific dosage form (e.g., VIAL, TABLET, CAPSULE).",
+)
+top_n_per_form = st.sidebar.slider(
+    "Top N per Dosage Form",
+    min_value=1,
+    max_value=30,
+    value=10,
+    step=1,
+    help="Set how many top medicines to show per dosage form (e.g., 8 for vials, 20 for meds).",
+)
 
 st.sidebar.divider()
 st.sidebar.markdown("### Seasonal / Outbreak Surge Scenario")
@@ -640,14 +746,15 @@ base_z_score = st.sidebar.slider(
     help="Baseline buffer factor used when not overridden by Vital or Inpatient priority rules.",
 )
 
+form_tag = "By Dosage Form" if selected_dosage_form == "All Dosage Forms (Grouped)" else selected_dosage_form
 pred_tab_label = (
-    f"Predicted Top 10 ({selected_pred_month})"
+    f"Predicted Top {top_n_per_form} · {form_tag} ({selected_pred_month})"
     if selected_pred_month
-    else "Predicted Top 10 (Unavailable)"
+    else "Predicted Top (Unavailable)"
 )
 tab1, tab2, tab3 = st.tabs(
     [
-        f"Top 10 Consumed ({selected_hist_month})",
+        f"Top {top_n_per_form} Consumed · {form_tag} ({selected_hist_month})",
         pred_tab_label,
         "Specific Medicine Forecast & Stockout Risk",
     ]
@@ -655,24 +762,46 @@ tab1, tab2, tab3 = st.tabs(
 
 with tab1:
     st.markdown('<div class="dash-card">', unsafe_allow_html=True)
-    st.subheader(f"Top 10 Consumed Medicines in {selected_hist_month}")
-    top10_hist = get_top10_for_month(monthly_df, selected_hist_month)
-    if top10_hist.empty:
-        st.info("No consumption records found for this month.")
+    st.subheader(
+        f"Top {top_n_per_form} Consumed Medicines ({form_tag}) in {selected_hist_month}"
+    )
+    top_hist = get_top_by_dosage_form(
+        monthly_df,
+        selected_hist_month,
+        dosage_form_filter=selected_dosage_form,
+        top_n=top_n_per_form,
+    )
+    if top_hist.empty:
+        st.info("No consumption records found for this month and dosage form selection.")
     else:
-        st.dataframe(top10_hist, width="stretch", hide_index=True)
-        fig_hist = px.bar(
-            top10_hist,
-            x="Monthly_Consumption",
-            y="Medicine_Name",
-            orientation="h",
-            color="Item Code",
-            color_discrete_sequence=PALETTE,
-            title=f"Top 10 Medicines Dispensed in {selected_hist_month}",
-            labels={"Monthly_Consumption": "Units Dispensed", "Medicine_Name": "Medicine"},
-        )
-        fig_hist.update_layout(yaxis={"categoryorder": "total ascending"})
-        st.plotly_chart(style_chart_theme(fig_hist), width="stretch")
+        st.dataframe(top_hist, width="stretch", hide_index=True)
+        if selected_dosage_form == "All Dosage Forms (Grouped)":
+            for df_name, grp in top_hist.groupby("Dosage_Form", sort=True):
+                fig_grp = px.bar(
+                    grp,
+                    x="Monthly_Consumption",
+                    y="Medicine_Name",
+                    orientation="h",
+                    color="Item Code",
+                    color_discrete_sequence=PALETTE,
+                    title=f"Top {len(grp)} {df_name} Dispensed in {selected_hist_month}",
+                    labels={"Monthly_Consumption": "Units Dispensed", "Medicine_Name": "Medicine"},
+                )
+                fig_grp.update_layout(yaxis={"categoryorder": "total ascending"})
+                st.plotly_chart(style_chart_theme(fig_grp, height=max(240, 42 * len(grp) + 90)), width="stretch")
+        else:
+            fig_hist = px.bar(
+                top_hist,
+                x="Monthly_Consumption",
+                y="Medicine_Name",
+                orientation="h",
+                color="Item Code",
+                color_discrete_sequence=PALETTE,
+                title=f"Top {len(top_hist)} {selected_dosage_form} Dispensed in {selected_hist_month}",
+                labels={"Monthly_Consumption": "Units Dispensed", "Medicine_Name": "Medicine"},
+            )
+            fig_hist.update_layout(yaxis={"categoryorder": "total ascending"})
+            st.plotly_chart(style_chart_theme(fig_hist), width="stretch")
     st.markdown("</div>", unsafe_allow_html=True)
 
 with tab2:
@@ -680,10 +809,17 @@ with tab2:
         st.info(f"No future months available after {cutoff_period}.")
     else:
         st.markdown('<div class="dash-card">', unsafe_allow_html=True)
-        st.subheader(f"Model Comparison of Predicted Medicine ({selected_pred_month})")
-        model_comp_df = build_model_comparison_for_month(forecast_dict, selected_pred_month)
+        st.subheader(
+            f"Model Comparison of Predicted Medicines · {form_tag} ({selected_pred_month})"
+        )
+        model_comp_df = build_model_comparison_for_month(
+            forecast_dict,
+            selected_pred_month,
+            dosage_form_filter=selected_dosage_form,
+            top_n=top_n_per_form,
+        )
         if model_comp_df.empty:
-            st.info("No model comparison records available for this target month.")
+            st.info("No model comparison records available for this target month and dosage form.")
         else:
             st.dataframe(
                 model_comp_df,
@@ -713,39 +849,66 @@ with tab2:
         st.markdown("</div>", unsafe_allow_html=True)
 
         st.markdown('<div class="dash-card">', unsafe_allow_html=True)
-        st.subheader(f"Predicted Top 10 Medicines to Consume in {selected_pred_month}")
-        top10_pred = predict_top10_for_month(forecast_dict, selected_pred_month)
-        if top10_pred.empty:
-            st.info("Target month is outside the forecast horizon.")
+        st.subheader(
+            f"Predicted Top {top_n_per_form} Medicines to Consume · {form_tag} ({selected_pred_month})"
+        )
+        top_pred = predict_top_by_dosage_form(
+            forecast_dict,
+            selected_pred_month,
+            dosage_form_filter=selected_dosage_form,
+            top_n=top_n_per_form,
+        )
+        if top_pred.empty:
+            st.info("Target month is outside the forecast horizon or has no items for this filter.")
         else:
-            st.dataframe(top10_pred, width="stretch", hide_index=True)
-            fig_pred = px.bar(
-                top10_pred,
-                x="Predicted_Consumption",
-                y="Medicine_Name",
-                orientation="h",
-                color="Best_Model",
-                color_discrete_map=MODEL_COLORS,
-                title=f"Predicted Top 10 Medicine Consumption for {selected_pred_month}",
-                labels={"Predicted_Consumption": "Predicted Units", "Medicine_Name": "Medicine"},
-            )
-            fig_pred.update_layout(yaxis={"categoryorder": "total ascending"})
-            st.plotly_chart(style_chart_theme(fig_pred), width="stretch")
+            st.dataframe(top_pred, width="stretch", hide_index=True)
+            if selected_dosage_form == "All Dosage Forms (Grouped)":
+                for df_name, grp in top_pred.groupby("Dosage_Form", sort=True):
+                    fig_pgrp = px.bar(
+                        grp,
+                        x="Predicted_Consumption",
+                        y="Medicine_Name",
+                        orientation="h",
+                        color="Best_Model",
+                        color_discrete_map=MODEL_COLORS,
+                        title=f"Predicted Top {len(grp)} {df_name} Consumption for {selected_pred_month}",
+                        labels={"Predicted_Consumption": "Predicted Units", "Medicine_Name": "Medicine"},
+                    )
+                    fig_pgrp.update_layout(yaxis={"categoryorder": "total ascending"})
+                    st.plotly_chart(style_chart_theme(fig_pgrp, height=max(240, 42 * len(grp) + 90)), width="stretch")
+            else:
+                fig_pred = px.bar(
+                    top_pred,
+                    x="Predicted_Consumption",
+                    y="Medicine_Name",
+                    orientation="h",
+                    color="Best_Model",
+                    color_discrete_map=MODEL_COLORS,
+                    title=f"Predicted Top {len(top_pred)} {selected_dosage_form} Consumption for {selected_pred_month}",
+                    labels={"Predicted_Consumption": "Predicted Units", "Medicine_Name": "Medicine"},
+                )
+                fig_pred.update_layout(yaxis={"categoryorder": "total ascending"})
+                st.plotly_chart(style_chart_theme(fig_pred), width="stretch")
         st.markdown("</div>", unsafe_allow_html=True)
 
 with tab3:
-    top10_for_default = (
-        predict_top10_for_month(forecast_dict, selected_pred_month)
+    top_for_default = (
+        predict_top_by_dosage_form(
+            forecast_dict,
+            selected_pred_month,
+            dosage_form_filter=selected_dosage_form,
+            top_n=top_n_per_form,
+        )
         if selected_pred_month
         else pd.DataFrame()
     )
     med_options = {
-        f"{code} — {info['Medicine_Name']}": code
+        f"{code} — {info['Medicine_Name']} ({info['Dosage_Form']})": code
         for code, info in forecast_dict.items()
     }
     default_code = (
-        top10_for_default["Item Code"].iloc[0]
-        if not top10_for_default.empty
+        top_for_default["Item Code"].iloc[0]
+        if not top_for_default.empty
         else next(iter(forecast_dict))
     )
     default_label = next(
