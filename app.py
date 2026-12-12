@@ -111,8 +111,8 @@ VEN_DEFAULT_Z = {
 
 PATIENT_TYPE_OPTIONS = [
     "All (Inpatient & Outpatient)",
-    "Inpatient (Naka-confine - Priority)",
-    "Outpatient (Lumabas / Bumibili)",
+    "Inpatient (Priority)",
+    "Outpatient",
 ]
 
 
