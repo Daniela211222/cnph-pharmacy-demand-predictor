@@ -748,7 +748,7 @@ selected_patient_filter = st.sidebar.selectbox(
     "Patient Category (Inpatient vs. Outpatient)",
     options=PATIENT_TYPE_OPTIONS,
     index=0,
-    help="Inpatient = naka-confine sa hospital (priority); Outpatient = nakalabas na o bumibili sa pharmacy.",
+    help="Inpatient = priority; Outpatient",
 )
 selected_dosage_form = st.sidebar.selectbox(
     "Dosage Form Category",
