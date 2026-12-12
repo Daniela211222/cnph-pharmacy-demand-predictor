@@ -110,6 +110,12 @@ VEN_DEFAULT_Z = {
 }
 
 
+def _clean_text_series(series: pd.Series, fallback: str = "Unspecified") -> pd.Series:
+    cleaned = series.fillna(fallback).astype(str).str.strip()
+    cleaned = cleaned.replace({"": fallback, "nan": fallback, "NaN": fallback, "None": fallback})
+    return cleaned
+
+
 def auto_classify_medicine(med_name: str, dosage_form: str) -> tuple[str, str, str]:
     """Infer default VEN tier, primary hospital service, and inpatient priority from medicine text."""
     text = f"{med_name} {dosage_form}".lower()
@@ -232,7 +238,9 @@ def load_and_clean_data(csv_source) -> pd.DataFrame:
             status_col: "Status",
         }
     )
-    df["Dosage_Form"] = df["Dosage_Form"].astype(str).str.strip().replace("", "Unspecified")
+    df["Medicine_Name"] = _clean_text_series(df["Medicine_Name"], "Unknown Medicine")
+    df["Dosage_Form"] = _clean_text_series(df["Dosage_Form"], "Unspecified")
+    df["Status"] = _clean_text_series(df["Status"], "N/A")
 
     # Latest metadata per Item Code so each (Item Code, Month_Period) is strictly unique
     meta_df = (
@@ -250,6 +258,9 @@ def load_and_clean_data(csv_source) -> pd.DataFrame:
         .sum()
         .merge(meta_df, on="Item Code", how="left")
     )
+    monthly_df["Medicine_Name"] = _clean_text_series(monthly_df["Medicine_Name"], "Unknown Medicine")
+    monthly_df["Dosage_Form"] = _clean_text_series(monthly_df["Dosage_Form"], "Unspecified")
+    monthly_df["Status"] = _clean_text_series(monthly_df["Status"], "N/A")
     return monthly_df
 
 
@@ -642,14 +653,14 @@ latest_hist_period = monthly_df["Month_Period"].max()
 current_period = pd.Period(pd.Timestamp.now().strftime("%Y-%m"), freq="M")
 cutoff_period = max(latest_hist_period, current_period)
 
-available_hist_months = sorted(monthly_df["Month_Str"].unique())
-available_dosage_forms = sorted(monthly_df["Dosage_Form"].unique())
+available_hist_months = sorted(monthly_df["Month_Str"].dropna().unique().tolist())
+available_dosage_forms = sorted(_clean_text_series(monthly_df["Dosage_Form"], "Unspecified").unique().tolist())
 dosage_form_options = ["All Dosage Forms (Grouped)"] + available_dosage_forms
 
 # Only allow months strictly after both the latest historical month AND the current real-world month
 fc_sample = next(iter(forecast_dict.values()))["Forecast"]
 future_only_df = fc_sample[fc_sample["Month_Period"] > cutoff_period]
-available_pred_months = sorted(future_only_df["Month_Str"].unique())
+available_pred_months = sorted(future_only_df["Month_Str"].dropna().unique().tolist())
 
 st.sidebar.header("Selection & Simulation Controls")
 selected_hist_month = st.sidebar.selectbox(
