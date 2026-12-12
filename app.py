@@ -75,11 +75,11 @@ st.markdown(
             color: #146c43 !important;
             font-weight: 700 !important;
             border: none !important;
-            border-bottom: 3px solid #198754 !important;
+            border-bottom: none !important;
         }
         .stTabs [data-baseweb="tab-highlight"] {
-            background-color: #198754 !important;
-            height: 3px !important;
+            background-color: transparent !important;
+            height: 0px !important;
         }
     </style>
     """,
