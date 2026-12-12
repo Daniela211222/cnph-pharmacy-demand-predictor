@@ -109,6 +109,12 @@ VEN_DEFAULT_Z = {
     "Non-Essential (N - Standard)": 1.65,     # ~95.0% service target
 }
 
+PATIENT_TYPE_OPTIONS = [
+    "All (Inpatient & Outpatient)",
+    "Inpatient (Naka-confine - Priority)",
+    "Outpatient (Lumabas / Bumibili)",
+]
+
 
 def _clean_text_series(series: pd.Series, fallback: str = "Unspecified") -> pd.Series:
     cleaned = series.fillna(fallback).astype(str).str.strip()
@@ -116,9 +122,24 @@ def _clean_text_series(series: pd.Series, fallback: str = "Unspecified") -> pd.S
     return cleaned
 
 
-def auto_classify_medicine(med_name: str, dosage_form: str) -> tuple[str, str, str]:
-    """Infer default VEN tier, primary hospital service, and inpatient priority from medicine text."""
+def classify_patient_type(med_name: str, dosage_form: str) -> str:
+    """Classify medicine as Inpatient (admitted/ward/ER) or Outpatient (discharge/take-home/clinic)."""
     text = f"{med_name} {dosage_form}".lower()
+    inpatient_markers = [
+        "vial", "ampoule", "ampule", "iv", "intravenous", "infusion",
+        "injection", "inj", "nebul", "icu", "ward", "dextrose",
+        "normal saline", "lactated ringer", "heparin", "dopamine",
+        "norepinephrine", "epinephrine", "atropine", "tetanus", "rabies",
+    ]
+    if any(k in text for k in inpatient_markers):
+        return "Inpatient"
+    return "Outpatient"
+
+
+def auto_classify_medicine(med_name: str, dosage_form: str) -> tuple[str, str, str, str]:
+    """Infer default VEN tier, primary hospital service, inpatient priority, and patient type."""
+    text = f"{med_name} {dosage_form}".lower()
+    patient_type = classify_patient_type(med_name, dosage_form)
 
     vital_keywords = [
         "rabies", "vaccine", "tetanus", "epinephrine", "adrenaline",
@@ -139,16 +160,26 @@ def auto_classify_medicine(med_name: str, dosage_form: str) -> tuple[str, str, s
             else "Inpatient Wards, ICU & Surgery"
         )
         care_focus = "Inpatient & ER Priority"
-    elif any(k in text for k in inpatient_keywords):
+    elif any(k in text for k in inpatient_keywords) or patient_type == "Inpatient":
         ven = "Essential (E - High Priority)"
         service = "Inpatient Wards, ICU & Surgery"
         care_focus = "Inpatient & ER Priority"
     else:
         ven = "Essential (E - High Priority)"
         service = "General & Outpatient"
-        care_focus = "Balanced (Inpatient + Outpatient)"
+        care_focus = "Outpatient / General"
 
-    return ven, service, care_focus
+    return ven, service, care_focus, patient_type
+
+
+def _matches_patient_filter(patient_type: str, patient_filter: str) -> bool:
+    if patient_filter == "All (Inpatient & Outpatient)":
+        return True
+    if patient_filter.startswith("Inpatient"):
+        return patient_type == "Inpatient"
+    if patient_filter.startswith("Outpatient"):
+        return patient_type == "Outpatient"
+    return True
 
 
 def calculate_mape(actual, forecasted):
@@ -241,6 +272,10 @@ def load_and_clean_data(csv_source) -> pd.DataFrame:
     df["Medicine_Name"] = _clean_text_series(df["Medicine_Name"], "Unknown Medicine")
     df["Dosage_Form"] = _clean_text_series(df["Dosage_Form"], "Unspecified")
     df["Status"] = _clean_text_series(df["Status"], "N/A")
+    df["Patient_Type"] = [
+        classify_patient_type(m, d)
+        for m, d in zip(df["Medicine_Name"], df["Dosage_Form"])
+    ]
 
     # Latest metadata per Item Code so each (Item Code, Month_Period) is strictly unique
     meta_df = (
@@ -250,6 +285,7 @@ def load_and_clean_data(csv_source) -> pd.DataFrame:
             Medicine_Name=("Medicine_Name", "last"),
             Dosage_Form=("Dosage_Form", "last"),
             Status=("Status", "last"),
+            Patient_Type=("Patient_Type", "last"),
         )
     )
 
@@ -261,6 +297,7 @@ def load_and_clean_data(csv_source) -> pd.DataFrame:
     monthly_df["Medicine_Name"] = _clean_text_series(monthly_df["Medicine_Name"], "Unknown Medicine")
     monthly_df["Dosage_Form"] = _clean_text_series(monthly_df["Dosage_Form"], "Unspecified")
     monthly_df["Status"] = _clean_text_series(monthly_df["Status"], "N/A")
+    monthly_df["Patient_Type"] = _clean_text_series(monthly_df["Patient_Type"], "Outpatient")
     return monthly_df
 
 
@@ -268,14 +305,19 @@ def get_top_by_dosage_form(
     monthly_df: pd.DataFrame,
     target_month_str: str,
     dosage_form_filter: str = "All Dosage Forms (Grouped)",
+    patient_filter: str = "All (Inpatient & Outpatient)",
     top_n: int = 10,
 ) -> pd.DataFrame:
     sub = monthly_df[monthly_df["Month_Str"] == target_month_str].copy()
     if dosage_form_filter != "All Dosage Forms (Grouped)":
         sub = sub[sub["Dosage_Form"] == dosage_form_filter].copy()
 
+    mask = sub["Patient_Type"].apply(lambda pt: _matches_patient_filter(pt, patient_filter))
+    sub = sub[mask].copy()
+
+    # Per-medicine aggregation & sorting
     ranked = (
-        sub.groupby(["Item Code", "Medicine_Name", "Dosage_Form", "Status"], as_index=False)["Qty."]
+        sub.groupby(["Item Code", "Medicine_Name", "Dosage_Form", "Patient_Type", "Status"], as_index=False)["Qty."]
         .sum()
         .rename(columns={"Qty.": "Monthly_Consumption"})
     )
@@ -290,7 +332,15 @@ def get_top_by_dosage_form(
             .copy()
         )
         ranked["Rank"] = ranked.groupby("Dosage_Form").cumcount() + 1
-        cols = ["Dosage_Form", "Rank", "Item Code", "Medicine_Name", "Status", "Monthly_Consumption"]
+        cols = [
+            "Dosage_Form",
+            "Rank",
+            "Item Code",
+            "Medicine_Name",
+            "Patient_Type",
+            "Status",
+            "Monthly_Consumption",
+        ]
         return ranked[cols].reset_index(drop=True)
 
     ranked = (
@@ -413,7 +463,7 @@ def forecast_all_medicines(monthly_df: pd.DataFrame, max_horizon: int = 36) -> d
         if np.isnan(train_std) or train_std == 0.0:
             train_std = max(float(np.mean(preds[:3])) * 0.15, 1.0)
 
-        default_ven, default_service, default_care = auto_classify_medicine(
+        default_ven, default_service, default_care, default_patient_type = auto_classify_medicine(
             str(item["Medicine_Name"]), str(item["Dosage_Form"])
         )
 
@@ -425,6 +475,7 @@ def forecast_all_medicines(monthly_df: pd.DataFrame, max_horizon: int = 36) -> d
             "Default_VEN": default_ven,
             "Default_Service": default_service,
             "Default_Care": default_care,
+            "Default_Patient_Type": default_patient_type,
             "MA_MAPE": round(float(ma_mape), 2) if not np.isnan(ma_mape) else 999.0,
             "ES_MAPE": round(float(es_mape), 2) if not np.isnan(es_mape) else 999.0,
             "ARIMA_MAPE": round(float(arima_mape), 2) if not np.isnan(arima_mape) else 999.0,
@@ -442,11 +493,14 @@ def predict_top_by_dosage_form(
     forecast_dict: dict,
     target_month_str: str,
     dosage_form_filter: str = "All Dosage Forms (Grouped)",
+    patient_filter: str = "All (Inpatient & Outpatient)",
     top_n: int = 10,
 ) -> pd.DataFrame:
     rows = []
     for code, info in forecast_dict.items():
         if dosage_form_filter != "All Dosage Forms (Grouped)" and info["Dosage_Form"] != dosage_form_filter:
+            continue
+        if not _matches_patient_filter(info["Default_Patient_Type"], patient_filter):
             continue
         fc_sub = info["Forecast"][info["Forecast"]["Month_Str"] == target_month_str]
         if not fc_sub.empty:
@@ -456,6 +510,7 @@ def predict_top_by_dosage_form(
                     "Item Code": code,
                     "Medicine_Name": info["Medicine_Name"],
                     "Dosage_Form": info["Dosage_Form"],
+                    "Patient_Type": info["Default_Patient_Type"],
                     "VEN Tier": info["Default_VEN"].split(" ")[0],
                     "Primary Service": info["Default_Service"],
                     "Best_Model": info["Best_Model"],
@@ -481,6 +536,7 @@ def predict_top_by_dosage_form(
             "Rank",
             "Item Code",
             "Medicine_Name",
+            "Patient_Type",
             "VEN Tier",
             "Primary Service",
             "Best_Model",
@@ -502,11 +558,14 @@ def build_model_comparison_for_month(
     forecast_dict: dict,
     target_month_str: str,
     dosage_form_filter: str = "All Dosage Forms (Grouped)",
+    patient_filter: str = "All (Inpatient & Outpatient)",
     top_n: int = 10,
 ) -> pd.DataFrame:
     rows = []
     for code, info in forecast_dict.items():
         if dosage_form_filter != "All Dosage Forms (Grouped)" and info["Dosage_Form"] != dosage_form_filter:
+            continue
+        if not _matches_patient_filter(info["Default_Patient_Type"], patient_filter):
             continue
         fc_sub = info["Forecast"][info["Forecast"]["Month_Str"] == target_month_str]
         if not fc_sub.empty:
@@ -519,6 +578,7 @@ def build_model_comparison_for_month(
                     "Item Code": code,
                     "Medicine_Name": info["Medicine_Name"],
                     "Dosage_Form": info["Dosage_Form"],
+                    "Patient_Type": info["Default_Patient_Type"],
                     "_sort_consumption": round(pred_val, 1),
                     "MA MAPE (%)": info["MA_MAPE"],
                     "MA Accuracy (%)": ma_acc,
@@ -547,6 +607,7 @@ def build_model_comparison_for_month(
             "Rank",
             "Item Code",
             "Medicine_Name",
+            "Patient_Type",
             "MA MAPE (%)",
             "MA Accuracy (%)",
             "ES MAPE (%)",
@@ -620,7 +681,7 @@ st.markdown(
             Camarines Norte Provincial Hospital (CNPH) Pharmacy Consumption &amp; Demand Predictor
         </div>
         <div style="font-size:0.88rem; color:#546e5e; margin-top:4px;">
-            Monthly consumption tracking by dosage form, multi-model forecasting, VEN &amp; inpatient prioritization, and outbreak-aware Monte Carlo risk simulation
+            Monthly consumption tracking by dosage form &amp; patient type, multi-model forecasting, inpatient priority, and outbreak-aware Monte Carlo risk simulation
         </div>
     </div>
     """,
@@ -667,7 +728,7 @@ selected_hist_month = st.sidebar.selectbox(
     "Past Month to View (Consumed)",
     options=available_hist_months,
     index=len(available_hist_months) - 1,
-    help="Pick a recorded month to see top consumed medicines by dosage form.",
+    help="Pick a recorded month to see top consumed medicines by dosage form and patient type.",
 )
 
 if not available_pred_months:
@@ -682,7 +743,13 @@ else:
     )
 
 st.sidebar.divider()
-st.sidebar.markdown("### Dosage Form Ranking Settings")
+st.sidebar.markdown("### Patient Type & Dosage Form Filters")
+selected_patient_filter = st.sidebar.selectbox(
+    "Patient Category (Inpatient vs. Outpatient)",
+    options=PATIENT_TYPE_OPTIONS,
+    index=0,
+    help="Inpatient = naka-confine sa hospital (priority); Outpatient = nakalabas na o bumibili sa pharmacy.",
+)
 selected_dosage_form = st.sidebar.selectbox(
     "Dosage Form Category",
     options=dosage_form_options,
@@ -758,14 +825,20 @@ base_z_score = st.sidebar.slider(
 )
 
 form_tag = "By Dosage Form" if selected_dosage_form == "All Dosage Forms (Grouped)" else selected_dosage_form
+patient_tag = (
+    "All Patients"
+    if selected_patient_filter == "All (Inpatient & Outpatient)"
+    else ("Inpatient Priority" if selected_patient_filter.startswith("Inpatient") else "Outpatient")
+)
+
 pred_tab_label = (
-    f"Predicted Top {top_n_per_form} · {form_tag} ({selected_pred_month})"
+    f"Predicted Top {top_n_per_form} · {patient_tag} · {form_tag} ({selected_pred_month})"
     if selected_pred_month
     else "Predicted Top (Unavailable)"
 )
 tab1, tab2, tab3 = st.tabs(
     [
-        f"Top {top_n_per_form} Consumed · {form_tag} ({selected_hist_month})",
+        f"Top {top_n_per_form} Consumed · {patient_tag} · {form_tag} ({selected_hist_month})",
         pred_tab_label,
         "Specific Medicine Forecast & Stockout Risk",
     ]
@@ -774,16 +847,22 @@ tab1, tab2, tab3 = st.tabs(
 with tab1:
     st.markdown('<div class="dash-card">', unsafe_allow_html=True)
     st.subheader(
-        f"Top {top_n_per_form} Consumed Medicines ({form_tag}) in {selected_hist_month}"
+        f"Top {top_n_per_form} Consumed Medicines ({patient_tag} · {form_tag}) in {selected_hist_month}"
     )
+    if selected_patient_filter.startswith("Inpatient"):
+        st.caption("Prioritized view: Naka-confine / Inpatient medicines sorted per medicine by consumption.")
+    elif selected_patient_filter.startswith("Outpatient"):
+        st.caption("Outpatient view: Nakalabas na / take-home medicines sorted per medicine by consumption.")
+
     top_hist = get_top_by_dosage_form(
         monthly_df,
         selected_hist_month,
         dosage_form_filter=selected_dosage_form,
+        patient_filter=selected_patient_filter,
         top_n=top_n_per_form,
     )
     if top_hist.empty:
-        st.info("No consumption records found for this month and dosage form selection.")
+        st.info("No consumption records found for this month, patient category, and dosage form selection.")
     else:
         st.dataframe(top_hist, width="stretch", hide_index=True)
         if selected_dosage_form == "All Dosage Forms (Grouped)":
@@ -795,7 +874,7 @@ with tab1:
                     orientation="h",
                     color="Item Code",
                     color_discrete_sequence=PALETTE,
-                    title=f"Top {len(grp)} {df_name} Dispensed in {selected_hist_month}",
+                    title=f"Top {len(grp)} {df_name} ({patient_tag}) Dispensed in {selected_hist_month}",
                     labels={"Monthly_Consumption": "Units Dispensed", "Medicine_Name": "Medicine"},
                 )
                 fig_grp.update_layout(yaxis={"categoryorder": "total ascending"})
@@ -808,7 +887,7 @@ with tab1:
                 orientation="h",
                 color="Item Code",
                 color_discrete_sequence=PALETTE,
-                title=f"Top {len(top_hist)} {selected_dosage_form} Dispensed in {selected_hist_month}",
+                title=f"Top {len(top_hist)} {selected_dosage_form} ({patient_tag}) Dispensed in {selected_hist_month}",
                 labels={"Monthly_Consumption": "Units Dispensed", "Medicine_Name": "Medicine"},
             )
             fig_hist.update_layout(yaxis={"categoryorder": "total ascending"})
@@ -821,16 +900,17 @@ with tab2:
     else:
         st.markdown('<div class="dash-card">', unsafe_allow_html=True)
         st.subheader(
-            f"Model Comparison of Predicted Medicines · {form_tag} ({selected_pred_month})"
+            f"Model Comparison of Predicted Medicines · {patient_tag} · {form_tag} ({selected_pred_month})"
         )
         model_comp_df = build_model_comparison_for_month(
             forecast_dict,
             selected_pred_month,
             dosage_form_filter=selected_dosage_form,
+            patient_filter=selected_patient_filter,
             top_n=top_n_per_form,
         )
         if model_comp_df.empty:
-            st.info("No model comparison records available for this target month and dosage form.")
+            st.info("No model comparison records available for this target month and filter.")
         else:
             st.dataframe(
                 model_comp_df,
@@ -861,12 +941,13 @@ with tab2:
 
         st.markdown('<div class="dash-card">', unsafe_allow_html=True)
         st.subheader(
-            f"Predicted Top {top_n_per_form} Medicines to Consume · {form_tag} ({selected_pred_month})"
+            f"Predicted Top {top_n_per_form} Medicines to Consume · {patient_tag} · {form_tag} ({selected_pred_month})"
         )
         top_pred = predict_top_by_dosage_form(
             forecast_dict,
             selected_pred_month,
             dosage_form_filter=selected_dosage_form,
+            patient_filter=selected_patient_filter,
             top_n=top_n_per_form,
         )
         if top_pred.empty:
@@ -882,7 +963,7 @@ with tab2:
                         orientation="h",
                         color="Best_Model",
                         color_discrete_map=MODEL_COLORS,
-                        title=f"Predicted Top {len(grp)} {df_name} Consumption for {selected_pred_month}",
+                        title=f"Predicted Top {len(grp)} {df_name} ({patient_tag}) Consumption for {selected_pred_month}",
                         labels={"Predicted_Consumption": "Predicted Units", "Medicine_Name": "Medicine"},
                     )
                     fig_pgrp.update_layout(yaxis={"categoryorder": "total ascending"})
@@ -895,7 +976,7 @@ with tab2:
                     orientation="h",
                     color="Best_Model",
                     color_discrete_map=MODEL_COLORS,
-                    title=f"Predicted Top {len(top_pred)} {selected_dosage_form} Consumption for {selected_pred_month}",
+                    title=f"Predicted Top {len(top_pred)} {selected_dosage_form} ({patient_tag}) Consumption for {selected_pred_month}",
                     labels={"Predicted_Consumption": "Predicted Units", "Medicine_Name": "Medicine"},
                 )
                 fig_pred.update_layout(yaxis={"categoryorder": "total ascending"})
@@ -908,13 +989,14 @@ with tab3:
             forecast_dict,
             selected_pred_month,
             dosage_form_filter=selected_dosage_form,
+            patient_filter=selected_patient_filter,
             top_n=top_n_per_form,
         )
         if selected_pred_month
         else pd.DataFrame()
     )
     med_options = {
-        f"{code} — {info['Medicine_Name']} ({info['Dosage_Form']})": code
+        f"{code} — {info['Medicine_Name']} ({info['Dosage_Form']} · {info['Default_Patient_Type']})": code
         for code, info in forecast_dict.items()
     }
     default_code = (
@@ -936,10 +1018,18 @@ with tab3:
     chosen_code = med_options[chosen_label]
     info = forecast_dict[chosen_code]
 
-    st.markdown("#### Hospital Priority & VEN Policy Settings")
-    p1, p2, p3, p4 = st.columns(4)
-    ven_options = list(VEN_DEFAULT_Z.keys())
+    st.markdown("#### Hospital Priority, Patient Type & VEN Policy Settings")
+    p1, p2, p3, p4, p5 = st.columns(5)
+    pt_choices = ["Inpatient", "Outpatient"]
     with p1:
+        selected_pt_type = st.selectbox(
+            "Patient Type",
+            options=pt_choices,
+            index=pt_choices.index(info["Default_Patient_Type"]),
+            help="Inpatient = naka-confine (priority); Outpatient = nakalabas na / bumibili sa pharmacy.",
+        )
+    ven_options = list(VEN_DEFAULT_Z.keys())
+    with p2:
         selected_ven = st.selectbox(
             "VEN Classification",
             options=ven_options,
@@ -947,7 +1037,7 @@ with tab3:
             help="Vital = cannot run out (e.g., anti-rabies vaccine, life-saving drugs); Essential = core hospital care; Non-Essential = standard/supportive.",
         )
     service_options = list(SERVICE_WEIGHTS.keys())
-    with p2:
+    with p3:
         selected_service = st.selectbox(
             "Hospital Service Priority",
             options=service_options,
@@ -959,15 +1049,16 @@ with tab3:
         "Balanced (Inpatient + Outpatient)",
         "Outpatient / General",
     ]
-    with p3:
+    default_care_idx = 0 if selected_pt_type == "Inpatient" else care_options.index(info["Default_Care"])
+    with p4:
         selected_care = st.selectbox(
             "Patient Care Focus",
             options=care_options,
-            index=care_options.index(info["Default_Care"]),
+            index=default_care_idx,
             help="Admitted inpatients and emergency patients receive higher stock protection than routine outpatients.",
         )
-    default_floor = 25 if "Vital" in selected_ven else (10 if "Inpatient" in selected_care else 0)
-    with p4:
+    default_floor = 25 if "Vital" in selected_ven else (15 if selected_pt_type == "Inpatient" else 5)
+    with p5:
         min_emergency_floor = st.number_input(
             "Minimum Emergency Floor (Units)",
             min_value=0,
@@ -977,17 +1068,18 @@ with tab3:
             help="Minimum reserve threshold so critical items never drop too low even during low-usage months.",
         )
 
-    # Effective Z-score and multipliers from VEN, Service, and Inpatient priority
+    # Effective Z-score and multipliers from VEN, Service, Patient Type, and Care priority
+    inpatient_prio_mult = 1.15 if selected_pt_type == "Inpatient" else 1.00
     if "Vital" in selected_ven:
         effective_z = 3.09
-    elif "Essential" in selected_ven:
-        effective_z = max(base_z_score, 2.33 if "Inpatient" in selected_care else 2.05)
+    elif selected_pt_type == "Inpatient" or "Essential" in selected_ven:
+        effective_z = max(base_z_score, 2.33 if (selected_pt_type == "Inpatient" or "Inpatient" in selected_care) else 2.05)
     else:
         effective_z = base_z_score
 
     service_mult = SERVICE_WEIGHTS[selected_service]
-    care_mult = 1.15 if selected_care == "Inpatient & ER Priority" else (1.05 if "Balanced" in selected_care else 1.0)
-    inpatient_share = 0.70 if selected_care == "Inpatient & ER Priority" else (0.50 if "Balanced" in selected_care else 0.25)
+    care_mult = (1.15 if selected_care == "Inpatient & ER Priority" else (1.05 if "Balanced" in selected_care else 1.0)) * inpatient_prio_mult
+    inpatient_share = 0.75 if selected_pt_type == "Inpatient" else (0.50 if "Balanced" in selected_care else 0.25)
 
     if selected_pred_month:
         pred_target_val = info["Forecast"].loc[
@@ -995,7 +1087,11 @@ with tab3:
         ].values
         if len(pred_target_val):
             base_pred_unit = float(pred_target_val[0])
-            surge_adjusted_unit = base_pred_unit * (1.0 + (surge_uplift_pct / 100.0) * (outbreak_prob_pct / 100.0))
+            surge_adjusted_unit = (
+                base_pred_unit
+                * inpatient_prio_mult
+                * (1.0 + (surge_uplift_pct / 100.0) * (outbreak_prob_pct / 100.0))
+            )
             rounded_val = int(round(surge_adjusted_unit))
             unit_label = "unit" if rounded_val == 1 else "units"
             pred_need_text = f"{rounded_val:,} {unit_label}"
@@ -1068,7 +1164,7 @@ with tab3:
             <div class="dash-card" style="margin-bottom:10px; background:#f8fbf9;">
                 <div class="dash-card-title">Best Forecast Formula</div>
                 <div class="dash-card-value">{info['Best_Model']}</div>
-                <div class="dash-card-sub">Priority Z: {effective_z:.2f} | {selected_ven.split(' ')[0]}</div>
+                <div class="dash-card-sub">{selected_pt_type} | Priority Z: {effective_z:.2f}</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1140,7 +1236,7 @@ with tab3:
             <div class="dash-card" style="margin-bottom:12px; background:#fff7f7; border-color:#f5c2c7;">
                 <div class="dash-card-title" style="color:#c82333;">Inpatient / Vital Reserve Alert</div>
                 <div class="dash-card-value" style="color:#c82333;">{inpatient_ringfence:,} units</div>
-                <div class="dash-card-sub">Ring-fence for admitted/ER care</div>
+                <div class="dash-card-sub">Ring-fence for {selected_pt_type.lower()} care</div>
             </div>
             """,
             unsafe_allow_html=True,
