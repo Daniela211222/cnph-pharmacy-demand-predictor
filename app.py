@@ -850,9 +850,9 @@ with tab1:
         f"Top {top_n_per_form} Consumed Medicines ({patient_tag} · {form_tag}) in {selected_hist_month}"
     )
     if selected_patient_filter.startswith("Inpatient"):
-        st.caption("Prioritized view: Naka-confine / Inpatient medicines sorted per medicine by consumption.")
+        st.caption("Prioritized view: Inpatient medicines sorted per medicine by consumption.")
     elif selected_patient_filter.startswith("Outpatient"):
-        st.caption("Outpatient view: Nakalabas na / take-home medicines sorted per medicine by consumption.")
+        st.caption("Outpatient view: Take-home medicines sorted per medicine by consumption.")
 
     top_hist = get_top_by_dosage_form(
         monthly_df,
