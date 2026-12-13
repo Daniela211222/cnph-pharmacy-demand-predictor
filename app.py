@@ -15,7 +15,7 @@ st.set_page_config(
     layout="wide",
 )
 
-# Strict Palette + Requested Model Bar Colors (#FAC55B, #FFF8B6, #20655F)
+# Strict Palette + Requested Model Bar Colors (#FAC55B, #FFF8B6, #20655F) + Bold Lines
 st.markdown(
     """
     <style>
@@ -30,11 +30,13 @@ st.markdown(
         }
         .dash-card {
             background-color: #ffffff;
-            border: 1px solid #198754;
-            border-radius: 12px;
-            padding: 20px 22px;
-            margin-top: 6px;
-            margin-bottom: 16px;
+            border: none;
+            border-top: 3px solid #0f5132;
+            border-bottom: 3px solid #0f5132;
+            border-radius: 0px;
+            padding: 10px 4px;
+            margin-top: 8px;
+            margin-bottom: 14px;
             color: #111111;
         }
         .dash-card-title {
@@ -43,10 +45,10 @@ st.markdown(
             color: #0f5132;
             text-transform: uppercase;
             letter-spacing: 0.05em;
-            margin-bottom: 6px;
+            margin-bottom: 4px;
         }
         .dash-card-value {
-            font-size: 1.5rem;
+            font-size: 1.45rem;
             font-weight: 800;
             color: #111111;
             line-height: 1.2;
@@ -54,13 +56,18 @@ st.markdown(
         .dash-card-sub {
             font-size: 0.8rem;
             color: #111111;
-            margin-top: 4px;
+            margin-top: 2px;
+        }
+        .bold-divider {
+            border: none;
+            border-top: 3px solid #0f5132;
+            margin: 12px 0;
         }
         .stTabs [data-baseweb="tab-list"] {
             gap: 18px;
             padding: 6px 12px 8px 12px;
             margin-bottom: 8px;
-            border-bottom: 2px solid #198754;
+            border-bottom: 3px solid #0f5132;
         }
         .stTabs [data-baseweb="tab"] {
             background: transparent !important;
@@ -76,20 +83,58 @@ st.markdown(
             border-bottom: 3px solid #ffc107 !important;
         }
 
-        /* Per-model accuracy bar colors: MA (#FAC55B), ES (#FFF8B6), ARIMA (#20655F) */
+        /* Clean non-overlapping HTML table & per-model accuracy bars */
+        .table-scroll-wrap {
+            width: 100%;
+            overflow-x: auto;
+            border-top: 3px solid #0f5132;
+            border-bottom: 3px solid #0f5132;
+            margin: 8px 0 14px 0;
+        }
+        table.cnph-comp-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+            color: #111111;
+            background-color: #ffffff;
+        }
+        table.cnph-comp-table th {
+            background-color: #f4f6f5;
+            color: #0f5132;
+            font-weight: 700;
+            text-align: left;
+            padding: 8px 10px;
+            border-bottom: 2px solid #0f5132;
+            white-space: nowrap;
+        }
+        table.cnph-comp-table td {
+            padding: 8px 10px;
+            border-bottom: 1px solid #d8dee4;
+            vertical-align: middle;
+        }
+        table.cnph-comp-table td.nowrap-col {
+            white-space: nowrap;
+        }
+        table.cnph-comp-table td.med-col {
+            min-width: 210px;
+            max-width: 300px;
+            word-break: break-word;
+        }
         .acc-bar-wrap {
             display: flex;
             align-items: center;
             gap: 8px;
-            min-width: 120px;
+            min-width: 145px;
+            white-space: nowrap;
         }
         .acc-bar-track {
-            flex: 1;
+            width: 85px;
+            flex: 0 0 85px;
             height: 10px;
             background-color: #eceff1;
             border-radius: 999px;
             overflow: hidden;
-            border: 1px solid #d0d7de;
+            border: 1px solid #9aa5b1;
         }
         .acc-bar-fill-ma {
             height: 100%;
@@ -736,6 +781,36 @@ def _acc_bar_html(pct: float, css_class: str) -> str:
     )
 
 
+def render_clean_comparison_table(df_comp: pd.DataFrame) -> str:
+    nowrap_cols = {"Rank", "Item Code", "Dosage_Form", "Patient_Type", "MA MAPE (%)", "ES MAPE (%)", "ARIMA MAPE (%)", "Best_Model"}
+    bar_cols = {"MA Accuracy (%)", "ES Accuracy (%)", "ARIMA Accuracy (%)"}
+
+    headers_html = "".join(f"<th>{col}</th>" for col in df_comp.columns)
+    body_rows = []
+    for _, row in df_comp.iterrows():
+        cells = []
+        for col in df_comp.columns:
+            val = row[col]
+            if col in bar_cols:
+                cells.append(f'<td class="nowrap-col">{val}</td>')
+            elif col in nowrap_cols:
+                cells.append(f'<td class="nowrap-col">{val}</td>')
+            elif col == "Medicine_Name":
+                cells.append(f'<td class="med-col">{val}</td>')
+            else:
+                cells.append(f"<td>{val}</td>")
+        body_rows.append(f"<tr>{''.join(cells)}</tr>")
+
+    return (
+        '<div class="table-scroll-wrap">'
+        '<table class="cnph-comp-table">'
+        f"<thead><tr>{headers_html}</tr></thead>"
+        f"<tbody>{''.join(body_rows)}</tbody>"
+        "</table>"
+        "</div>"
+    )
+
+
 def build_model_comparison_for_range(
     forecast_dict: dict,
     start_month_str: str,
@@ -866,11 +941,11 @@ def style_chart_theme(fig: go.Figure, height: int = 360) -> go.Figure:
 
 st.markdown(
     """
-    <div class="dash-card" style="border-left: 6px solid #0f5132;">
+    <div style="border-left: 6px solid #0f5132; border-bottom: 3px solid #0f5132; padding: 8px 14px; margin-bottom: 12px;">
         <div style="font-size:1.5rem; font-weight:800; color:#0f5132;">
             Camarines Norte Provincial Hospital (CNPH) Pharmacy Consumption &amp; Demand Predictor
         </div>
-        <div style="font-size:0.88rem; color:#111111; margin-top:4px;">
+        <div style="font-size:0.88rem; color:#111111; margin-top:2px;">
             Monthly consumption by dosage form &amp; separated patient type (Inpatient &amp; Outpatient), multi-model forecasting, and Monte Carlo simulation
         </div>
     </div>
@@ -1092,7 +1167,6 @@ tab1, tab2, tab3 = st.tabs(
 )
 
 with tab1:
-    st.markdown('<div class="dash-card">', unsafe_allow_html=True)
     st.subheader(
         f"Top {top_n_per_form} Consumed Medicines ({patient_tag} · {form_tag}) · Consumed ({selected_hist_month})"
     )
@@ -1111,15 +1185,14 @@ with tab1:
     else:
         st.dataframe(top_hist, width="stretch", hide_index=True, key="df_top_hist")
 
+    st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
     st.markdown("#### Inpatient & Outpatient Summary per Dosage Form (Consumed)")
     c_in, c_out = st.columns(2)
     in_hist_df = get_dosage_summary_by_patient(monthly_df, selected_hist_month, "Inpatient", selected_dosage_form)
     out_hist_df = get_dosage_summary_by_patient(monthly_df, selected_hist_month, "Outpatient", selected_dosage_form)
 
     with c_in:
-        if in_hist_df.empty:
-            st.info("No Inpatient consumed data for this month/filter.")
-        else:
+        if not in_hist_df.empty:
             fig_in_hist = px.bar(
                 in_hist_df,
                 x="Total_Units",
@@ -1134,11 +1207,11 @@ with tab1:
                 width="stretch",
                 key="bar_inpatient_consumed",
             )
+        else:
+            st.caption("No Inpatient consumed data for this month/filter.")
 
     with c_out:
-        if out_hist_df.empty:
-            st.info("No Outpatient consumed data for this month/filter.")
-        else:
+        if not out_hist_df.empty:
             fig_out_hist = px.bar(
                 out_hist_df,
                 x="Total_Units",
@@ -1153,14 +1226,13 @@ with tab1:
                 width="stretch",
                 key="bar_outpatient_consumed",
             )
-
-    st.markdown("</div>", unsafe_allow_html=True)
+        else:
+            st.caption("No Outpatient consumed data for this month/filter.")
 
 with tab2:
     if not selected_pred_start or not selected_pred_end:
         st.info(f"No future months available after {cutoff_period}.")
     else:
-        st.markdown('<div class="dash-card">', unsafe_allow_html=True)
         st.subheader(
             f"Predicted Top {top_n_per_form} Medicines to Consume · {patient_tag} · {form_tag} ({pred_range_label})"
         )
@@ -1177,6 +1249,7 @@ with tab2:
         else:
             st.dataframe(top_pred, width="stretch", hide_index=True, key="df_top_pred")
 
+        st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
         st.markdown("#### Inpatient & Outpatient Summary per Dosage Form (Predicted)")
         p_in, p_out = st.columns(2)
         in_pred_df = get_predicted_dosage_summary_by_patient(
@@ -1187,9 +1260,7 @@ with tab2:
         )
 
         with p_in:
-            if in_pred_df.empty:
-                st.info("No Inpatient predicted data for this range/filter.")
-            else:
+            if not in_pred_df.empty:
                 fig_in_pred = px.bar(
                     in_pred_df,
                     x="Predicted_Units",
@@ -1204,11 +1275,11 @@ with tab2:
                     width="stretch",
                     key="bar_inpatient_predicted",
                 )
+            else:
+                st.caption("No Inpatient predicted data for this range/filter.")
 
         with p_out:
-            if out_pred_df.empty:
-                st.info("No Outpatient predicted data for this range/filter.")
-            else:
+            if not out_pred_df.empty:
                 fig_out_pred = px.bar(
                     out_pred_df,
                     x="Predicted_Units",
@@ -1223,10 +1294,10 @@ with tab2:
                     width="stretch",
                     key="bar_outpatient_predicted",
                 )
+            else:
+                st.caption("No Outpatient predicted data for this range/filter.")
 
-        st.markdown("</div>", unsafe_allow_html=True)
-
-        st.markdown('<div class="dash-card">', unsafe_allow_html=True)
+        st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
         st.subheader(
             f"Model Comparison of Predicted Medicines · {patient_tag} · {form_tag} ({pred_range_label})"
         )
@@ -1242,10 +1313,9 @@ with tab2:
             st.info("No model comparison records with > 0 predicted units for this range and filter.")
         else:
             st.markdown(
-                model_comp_df.to_html(index=False, escape=False),
+                render_clean_comparison_table(model_comp_df),
                 unsafe_allow_html=True,
             )
-        st.markdown("</div>", unsafe_allow_html=True)
 
 with tab3:
     top_for_default = (
@@ -1274,7 +1344,6 @@ with tab3:
         next(iter(med_options)),
     )
 
-    st.markdown('<div class="dash-card">', unsafe_allow_html=True)
     chosen_label = st.selectbox(
         "Select Medicine to Inspect",
         options=list(med_options.keys()),
@@ -1284,6 +1353,7 @@ with tab3:
     chosen_code = med_options[chosen_label]
     info = forecast_dict[chosen_code]
 
+    st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
     st.markdown("#### Hospital Priority, Patient Type & VEN Policy Settings")
     p1, p2, p3, p4, p5 = st.columns(5)
     pt_choices = ["Inpatient", "Outpatient"]
@@ -1392,7 +1462,6 @@ with tab3:
     else:
         pred_need_text = "N/A"
 
-    # Historical-only chart per pic 5
     hist_plot = info["History"].copy()
     hist_plot["Units"] = hist_plot["Consumption"]
 
@@ -1473,11 +1542,12 @@ with tab3:
 
     window_label = "1-Month" if eff_months == 1 else f"{eff_months}-Month"
 
+    st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
     c1, c2, c3 = st.columns(3)
     with c1:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:10px;">
+            <div class="dash-card">
                 <div class="dash-card-title">Best Forecast Formula</div>
                 <div class="dash-card-value">{info['Best_Model']}</div>
                 <div class="dash-card-sub">{selected_pt_type} | Priority Z: {effective_z:.2f}</div>
@@ -1488,7 +1558,7 @@ with tab3:
     with c2:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:10px;">
+            <div class="dash-card">
                 <div class="dash-card-title">Past Forecast Error (MAPE)</div>
                 <div class="dash-card-value">{info['MAPE']:.2f}%</div>
                 <div class="dash-card-sub">Lower percentage means closer fit</div>
@@ -1499,7 +1569,7 @@ with tab3:
     with c3:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:10px;">
+            <div class="dash-card">
                 <div class="dash-card-title">Surge-Aware Need ({pred_range_label})</div>
                 <div class="dash-card-value">{pred_need_text}</div>
                 <div class="dash-card-sub">Adj. {window_label} Demand: {window_demand:,.0f} units</div>
@@ -1522,16 +1592,15 @@ with tab3:
         width="stretch",
         key="chart_med_ts_hist_only",
     )
-    st.markdown("</div>", unsafe_allow_html=True)
 
-    st.markdown('<div class="dash-card">', unsafe_allow_html=True)
+    st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
     st.subheader(f"{window_label} Stock Risk Summary, Priority Reserve & Inflation-Adjusted Budget")
 
     b1, b2, b3, b4 = st.columns(4)
     with b1:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:12px;">
+            <div class="dash-card">
                 <div class="dash-card-title">Extra Backup Stock (Safety Stock)</div>
                 <div class="dash-card-value">{safety_stock:,} units</div>
                 <div class="dash-card-sub">+{shrinkage_rate_pct:.1f}% Shrinkage Buffer</div>
@@ -1542,7 +1611,7 @@ with tab3:
     with b2:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:12px;">
+            <div class="dash-card">
                 <div class="dash-card-title">Reorder Level (ROP)</div>
                 <div class="dash-card-value">{rop:,} units</div>
                 <div class="dash-card-sub">{selected_service}</div>
@@ -1553,7 +1622,7 @@ with tab3:
     with b3:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:12px; border-color:#dc3545;">
+            <div class="dash-card">
                 <div class="dash-card-title" style="color:#dc3545;">{selected_pt_type} Reserve</div>
                 <div class="dash-card-value" style="color:#dc3545;">{priority_ringfence:,} units</div>
                 <div class="dash-card-sub">Ring-fenced ({selected_pt_type})</div>
@@ -1564,7 +1633,7 @@ with tab3:
     with b4:
         st.markdown(
             f"""
-            <div class="dash-card" style="margin-bottom:12px;">
+            <div class="dash-card">
                 <div class="dash-card-title">Required Budget (w/ Inflation)</div>
                 <div class="dash-card-value">₱{required_budget_php:,.0f}</div>
                 <div class="dash-card-sub">{budget_note} (+{annual_inflation_pct:.1f}%/yr)</div>
@@ -1639,4 +1708,3 @@ with tab3:
         width="stretch",
         key="chart_mc_hist",
     )
-    st.markdown("</div>", unsafe_allow_html=True)
