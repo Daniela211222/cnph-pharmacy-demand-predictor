@@ -826,7 +826,7 @@ resolved_path = resolve_csv_path(CSV_FILENAME)
 uploaded_csv = None
 if resolved_path is None:
     st.warning(f"Could not find `{CSV_FILENAME}` automatically. Upload the CSV file below to continue.")
-    uploaded_csv = st.file_uploader("Upload Pharmacy Consumption CSV", type=["csv"])
+    uploaded_csv = st.file_uploader("Upload Pharmacy Consumption CSV", type=["csv"], key="csv_uploader_main")
 
 data_source = resolved_path if resolved_path is not None else uploaded_csv
 if data_source is None:
@@ -862,6 +862,7 @@ selected_hist_month = st.sidebar.selectbox(
     options=available_hist_months,
     index=len(available_hist_months) - 1,
     help="Pick a recorded month to see top consumed medicines by dosage form and patient type.",
+    key="sb_hist_month",
 )
 
 if not available_pred_months:
@@ -873,6 +874,7 @@ else:
         options=available_pred_months,
         index=0,
         help="Pick an upcoming month to see predicted medicine demand.",
+        key="sb_pred_month",
     )
 
 st.sidebar.divider()
@@ -882,12 +884,14 @@ selected_patient_filter = st.sidebar.selectbox(
     options=PATIENT_TYPE_OPTIONS,
     index=0,
     help="Inpatient and Hemodialysis are strictly separated from Outpatient.",
+    key="sb_patient_filter",
 )
 selected_dosage_form = st.sidebar.selectbox(
     "Dosage Form Category",
     options=dosage_form_options,
     index=0,
     help="Group by all dosage forms or filter to a specific dosage form (e.g., VIAL, I.V. FLUID, TABLET).",
+    key="sb_dosage_form",
 )
 
 suggested_top_n = 20 if any(w in selected_dosage_form.lower() for w in ["i.v", "iv", "fluid"]) else 10
@@ -898,6 +902,7 @@ top_n_per_form = st.sidebar.slider(
     value=suggested_top_n,
     step=1,
     help="Set how many top medicines to show per dosage form (e.g., Top 20 for I.V. Fluids, Top 10 for others).",
+    key="sl_top_n",
 )
 
 st.sidebar.divider()
@@ -908,6 +913,7 @@ surge_uplift_pct = st.sidebar.slider(
     150,
     25,
     step=5,
+    key="sl_surge_uplift",
 )
 outbreak_prob_pct = st.sidebar.slider(
     "Likelihood of Outbreak / Spike (%)",
@@ -915,6 +921,7 @@ outbreak_prob_pct = st.sidebar.slider(
     100,
     30,
     step=5,
+    key="sl_outbreak_prob",
 )
 
 st.sidebar.divider()
@@ -925,6 +932,7 @@ mc_horizon_months = st.sidebar.selectbox(
     index=1,
     format_func=lambda m: "1 Month (Per Month)" if m == 1 else f"{m} Months",
     help="Choose 1 Month (Per Month) or multi-month window for stockout & buffer simulation.",
+    key="sb_mc_horizon",
 )
 n_sims = st.sidebar.slider(
     "Number of 'What-If' Scenarios",
@@ -932,6 +940,7 @@ n_sims = st.sidebar.slider(
     30000,
     10000,
     step=1000,
+    key="sl_n_sims",
 )
 avg_lead_days = st.sidebar.slider(
     "Usual Delivery Time (Days)",
@@ -939,6 +948,7 @@ avg_lead_days = st.sidebar.slider(
     21.0,
     5.0,
     step=0.5,
+    key="sl_avg_lead",
 )
 std_lead_days = st.sidebar.slider(
     "Delivery Delay Variation (Days)",
@@ -946,6 +956,7 @@ std_lead_days = st.sidebar.slider(
     7.0,
     1.5,
     step=0.5,
+    key="sl_std_lead",
 )
 base_z_score = st.sidebar.slider(
     "Base Safety Stock Z-Score",
@@ -953,6 +964,7 @@ base_z_score = st.sidebar.slider(
     3.09,
     1.65,
     step=0.05,
+    key="sl_base_z",
 )
 
 st.sidebar.divider()
@@ -964,6 +976,7 @@ shrinkage_rate_pct = st.sidebar.slider(
     3.5,
     step=0.5,
     help="Combined loss from Damaged delivery, Returned & Recalled batches, Empty Vials, and Rejected Fluids.",
+    key="sl_shrinkage",
 )
 shelf_life_months = st.sidebar.slider(
     "Shelf-Life / Expiry Window (Months)",
@@ -971,10 +984,12 @@ shelf_life_months = st.sidebar.slider(
     36,
     12,
     step=1,
+    key="sl_shelf_life",
 )
 enforce_half_year_cap = st.sidebar.toggle(
     "Enforce 50% Half-Year Budget Limit",
     value=False,
+    key="tg_half_year_cap",
 )
 annual_inflation_pct = st.sidebar.slider(
     "Estimated Annual Inflation (%)",
@@ -982,10 +997,12 @@ annual_inflation_pct = st.sidebar.slider(
     30.0,
     5.2,
     step=0.2,
+    key="sl_inflation",
 )
 exempt_prio_from_cap = st.sidebar.checkbox(
     "Prioritize Inpatient & Hemodialysis (Exempt from Budget Cap)",
     value=True,
+    key="cb_exempt_cap",
 )
 
 form_tag = "By Dosage Form" if selected_dosage_form == "All Dosage Forms (Grouped)" else selected_dosage_form
@@ -1016,7 +1033,7 @@ with tab1:
     st.markdown('<div class="dash-card">', unsafe_allow_html=True)
     st.subheader(f"Combined Consumed & Predicted Trend per Patient Type ({form_tag})")
     if not combined_pt_df.empty:
-        fig_combined = px.line(
+        fig_combined_1 = px.line(
             combined_pt_df,
             x="Date",
             y="Units",
@@ -1027,7 +1044,11 @@ with tab1:
             title="Monthly Consumption (Consumed vs. Predicted) per Patient Type",
             labels={"Units": "Total Units", "Date": "Month", "Patient_Type": "Patient Type"},
         )
-        st.plotly_chart(style_chart_theme(fig_combined, height=340), width="stretch")
+        st.plotly_chart(
+            style_chart_theme(fig_combined_1, height=340),
+            width="stretch",
+            key="chart_combined_pt_tab1",
+        )
     st.markdown("</div>", unsafe_allow_html=True)
 
     st.markdown('<div class="dash-card">', unsafe_allow_html=True)
@@ -1048,7 +1069,7 @@ with tab1:
             "If a category has no data in this month, 0 units were dispensed/logged in the CSV."
         )
     else:
-        st.dataframe(top_hist, width="stretch", hide_index=True)
+        st.dataframe(top_hist, width="stretch", hide_index=True, key="df_top_hist")
     st.markdown("</div>", unsafe_allow_html=True)
 
 with tab2:
@@ -1069,7 +1090,11 @@ with tab2:
                 title="Monthly Consumption (Consumed vs. Predicted) per Patient Type",
                 labels={"Units": "Total Units", "Date": "Month", "Patient_Type": "Patient Type"},
             )
-            st.plotly_chart(style_chart_theme(fig_combined_2, height=340), width="stretch")
+            st.plotly_chart(
+                style_chart_theme(fig_combined_2, height=340),
+                width="stretch",
+                key="chart_combined_pt_tab2",
+            )
         st.markdown("</div>", unsafe_allow_html=True)
 
         st.markdown('<div class="dash-card">', unsafe_allow_html=True)
@@ -1090,6 +1115,7 @@ with tab2:
                 model_comp_df,
                 width="stretch",
                 hide_index=True,
+                key="df_model_comp",
                 column_config={
                     "MA Accuracy (%)": st.column_config.ProgressColumn(
                         "MA Accuracy (%)",
@@ -1127,7 +1153,7 @@ with tab2:
         if top_pred.empty:
             st.info("Target month has no predicted items (> 0 units) for this filter.")
         else:
-            st.dataframe(top_pred, width="stretch", hide_index=True)
+            st.dataframe(top_pred, width="stretch", hide_index=True, key="df_top_pred")
         st.markdown("</div>", unsafe_allow_html=True)
 
 with tab3:
@@ -1161,6 +1187,7 @@ with tab3:
         "Select Medicine to Inspect",
         options=list(med_options.keys()),
         index=list(med_options.keys()).index(default_label),
+        key="sb_inspect_med",
     )
     chosen_code = med_options[chosen_label]
     info = forecast_dict[chosen_code]
@@ -1173,6 +1200,7 @@ with tab3:
             "Patient Type",
             options=pt_choices,
             index=pt_choices.index(info["Default_Patient_Type"]),
+            key="sb_med_pt_type",
         )
     ven_options = list(VEN_DEFAULT_Z.keys())
     with p2:
@@ -1180,6 +1208,7 @@ with tab3:
             "VEN Classification",
             options=ven_options,
             index=ven_options.index(info["Default_VEN"]),
+            key="sb_med_ven",
         )
     service_options = list(SERVICE_WEIGHTS.keys())
     with p3:
@@ -1187,6 +1216,7 @@ with tab3:
             "Hospital Service Priority",
             options=service_options,
             index=service_options.index(info["Default_Service"]),
+            key="sb_med_service",
         )
     care_options = [
         "Hemodialysis Priority",
@@ -1200,6 +1230,7 @@ with tab3:
             "Patient Care Focus",
             options=care_options,
             index=default_care_idx,
+            key="sb_med_care",
         )
     default_floor = 30 if selected_pt_type == "Hemodialysis" or "Vital" in selected_ven else (15 if selected_pt_type == "Inpatient" else 5)
     with p5:
@@ -1209,6 +1240,7 @@ with tab3:
             max_value=5000,
             value=default_floor,
             step=5,
+            key="ni_med_floor",
         )
 
     u1, u2 = st.columns(2)
@@ -1219,12 +1251,14 @@ with tab3:
             max_value=500000.0,
             value=float(info["Default_Price"]),
             step=5.0,
+            key="ni_med_price",
         )
     with u2:
         st.text_input(
             "Dosage Risk Tier (Auto)",
             value=f"{info['Dosage_Form']} · {info['Dosage_Risk_Tier']}",
             disabled=True,
+            key="ti_med_dosage_risk",
         )
 
     is_prio_item = (
@@ -1401,7 +1435,11 @@ with tab3:
         color_discrete_map={"Historical": "#198754", "Forecast": "#dc3545"},
         title=f"Historical vs. Forecasted Monthly Consumption: {chosen_label}",
     )
-    st.plotly_chart(style_chart_theme(fig_ts, height=330), width="stretch")
+    st.plotly_chart(
+        style_chart_theme(fig_ts, height=330),
+        width="stretch",
+        key="chart_med_ts",
+    )
     st.markdown("</div>", unsafe_allow_html=True)
 
     st.markdown('<div class="dash-card">', unsafe_allow_html=True)
@@ -1458,21 +1496,25 @@ with tab3:
         st.plotly_chart(
             make_ring_gauge(model_acc_pct, "Model Accuracy", "#198754"),
             width="stretch",
+            key="gauge_model_acc",
         )
     with g2:
         st.plotly_chart(
             make_ring_gauge(stockout_risk, "Chance of Running Out", "#dc3545"),
             width="stretch",
+            key="gauge_stockout",
         )
     with g3:
         st.plotly_chart(
             make_ring_gauge(overstock_risk, "Chance of Expiry / Excess", "#ffc107"),
             width="stretch",
+            key="gauge_overstock",
         )
     with g4:
         st.plotly_chart(
             make_ring_gauge(balanced_cushion, "Balanced Cushion", "#0f5132"),
             width="stretch",
+            key="gauge_cushion",
         )
 
     st.caption(
@@ -1510,5 +1552,9 @@ with tab3:
         xaxis_title=f"Simulated {window_label} Demand (Units)",
         yaxis_title="Number of Scenarios",
     )
-    st.plotly_chart(style_chart_theme(fig_mc, height=340), width="stretch")
+    st.plotly_chart(
+        style_chart_theme(fig_mc, height=340),
+        width="stretch",
+        key="chart_mc_hist",
+    )
     st.markdown("</div>", unsafe_allow_html=True)
