@@ -31,13 +31,16 @@ st.markdown(
             border-right: 2px solid #0f5132;
             color: #111111;
         }
-        /* Blue accent for sliders & range indicators */
-        [data-testid="stSidebar"] [data-testid="stSlider"] [data-baseweb="slider"] > div > div:nth-child(2),
-        [data-testid="stSidebar"] [data-testid="stSlider"] [role="slider"] {
+        /* Blue sliders on sidebar */
+        [data-testid="stSidebar"] [data-testid="stSlider"] [data-baseweb="slider"] > div > div > div,
+        [data-testid="stSidebar"] [data-testid="stSlider"] div[role="slider"],
+        [data-testid="stSidebar"] [data-testid="stSlider"] [data-baseweb="slider"] [role="slider"] {
             background-color: #0d6efd !important;
             border-color: #0d6efd !important;
         }
-        [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stThumbValue"] {
+        [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stThumbValue"],
+        [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stTickBarMin"],
+        [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stTickBarMax"] {
             color: #0d6efd !important;
         }
         input[type="range"] {
@@ -49,10 +52,11 @@ st.markdown(
             border-top: 3px solid #0f5132;
             border-bottom: 3px solid #0f5132;
             border-radius: 0px;
-            padding: 10px 4px;
+            padding: 10px 8px;
             margin-top: 8px;
             margin-bottom: 14px;
             color: #111111;
+            text-align: center;
         }
         .dash-card-title {
             font-size: 0.78rem;
@@ -61,17 +65,20 @@ st.markdown(
             text-transform: uppercase;
             letter-spacing: 0.05em;
             margin-bottom: 4px;
+            text-align: center;
         }
         .dash-card-value {
             font-size: 1.45rem;
             font-weight: 800;
             color: #111111;
             line-height: 1.2;
+            text-align: center;
         }
         .dash-card-sub {
             font-size: 0.8rem;
             color: #111111;
             margin-top: 2px;
+            text-align: center;
         }
         .bold-divider {
             border: none;
@@ -1294,7 +1301,6 @@ with tab2:
     if not selected_pred_start or not selected_pred_end:
         st.info(f"No future months available after {cutoff_period}.")
     else:
-        # Placed first at the top of Tab 2 per groupmate feedback (pic 4)
         st.subheader(
             f"Model Comparison of Predicted Medicines · {patient_tag} · {form_tag} ({pred_range_label})"
         )
@@ -1740,7 +1746,7 @@ with tab3:
             x=total_sim_demand,
             nbinsx=45,
             name=f"Simulated {window_label} Demand",
-            marker_color="#0d6efd",
+            marker_color="#198754",
         )
     )
     fig_mc.add_vline(
@@ -1761,7 +1767,7 @@ with tab3:
         annotation_font_color="#111111",
     )
     fig_mc.update_layout(
-        title=f"Simulated {window_label} Demand Distribution ('What-If' Surge, Delay, Stock Loss & Budget Runs)",
+        title=f"Simulated {window_label} Demand Distribution (Scenario Analysis: Demand Surge, Supply Delay, Stock Loss & Budget Constraints)",
         xaxis_title=f"Simulated {window_label} Demand (Units)",
         yaxis_title="Number of Scenarios",
     )
