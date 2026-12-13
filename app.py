@@ -15,10 +15,13 @@ st.set_page_config(
     layout="wide",
 )
 
-# Strict Palette + Requested Model Bar Colors (#FAC55B, #FFF8B6, #20655F) + Bold Lines
+# Strict Palette + Requested Model Bar Colors (#FAC55B, #FFF8B6, #20655F) + Blue Sliders + Bold Lines
 st.markdown(
     """
     <style>
+        :root {
+            --primary-color: #0d6efd;
+        }
         .stApp {
             background-color: #ffffff;
             color: #111111;
@@ -27,6 +30,18 @@ st.markdown(
             background-color: #ffffff;
             border-right: 2px solid #0f5132;
             color: #111111;
+        }
+        /* Blue accent for sliders & range indicators */
+        [data-testid="stSidebar"] [data-testid="stSlider"] [data-baseweb="slider"] > div > div:nth-child(2),
+        [data-testid="stSidebar"] [data-testid="stSlider"] [role="slider"] {
+            background-color: #0d6efd !important;
+            border-color: #0d6efd !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stThumbValue"] {
+            color: #0d6efd !important;
+        }
+        input[type="range"] {
+            accent-color: #0d6efd;
         }
         .dash-card {
             background-color: #ffffff;
@@ -80,7 +95,7 @@ st.markdown(
             background: transparent !important;
             color: #0f5132 !important;
             font-weight: 800 !important;
-            border-bottom: 3px solid #ffc107 !important;
+            border-bottom: 3px solid #0d6efd !important;
         }
 
         /* Clean non-overlapping HTML table & per-model accuracy bars */
@@ -236,6 +251,8 @@ def normalize_dosage_form(med_name: str, dosage_form: str) -> str:
         return "UNSPECIFIED"
 
     # Merge case & variant duplicates
+    if low == "eneme":
+        return "ENEMA"
     if "pre-filled" in low or "prefilled" in low:
         return "PRE-FILLED SYRINGE"
     if "50ml/vial" in low or low == "vial" or "vial" in low:
@@ -264,7 +281,19 @@ def normalize_dosage_form(med_name: str, dosage_form: str) -> str:
 
 def classify_patient_type(med_name: str, dosage_form: str) -> str:
     """Strictly separate Inpatient and Outpatient (Hemodialysis removed)."""
-    text = f"{med_name} {dosage_form}".lower()
+    med_low = str(med_name).lower()
+    form_low = str(dosage_form).lower()
+    text = f"{med_low} {form_low}"
+
+    # Pure oral / external / outpatient-leaning dosage forms unless explicitly hospital/IV/ICU/ER
+    outpatient_leaning_forms = {
+        "bag", "bottle", "capsule", "cream", "dental carpule", "drops",
+        "enema", "eye drops", "eye ointment", "inhaler", "ointment",
+        "pre-filled syringe", "sachet", "suppository", "suspension",
+        "syrup", "tablet", "unspecified", "chewable tablet",
+        "effervescent tablet", "piece", "rapihaler", "respule",
+        "softgel capsule", "solution",
+    }
     inpatient_markers = [
         "vial", "ampoule", "ampule", "i.v", "iv ", "intravenous", "infusion",
         "injection", "inj", "nebul", "respule", "icu", "ward", "dextrose",
@@ -274,6 +303,8 @@ def classify_patient_type(med_name: str, dosage_form: str) -> str:
     ]
     if any(k in text for k in inpatient_markers):
         return "Inpatient"
+    if form_low in outpatient_leaning_forms:
+        return "Outpatient"
     return "Outpatient"
 
 
@@ -891,8 +922,18 @@ def build_model_comparison_for_range(
     return df_comp
 
 
-def make_ring_gauge(pct_value: float, title: str, color: str) -> go.Figure:
+def _tier_color_67_34_0(pct_value: float) -> str:
+    """Green: 100% to 67%, Yellow: 66% to 34%, Red: 33% to 0%."""
+    if pct_value >= 67.0:
+        return "#198754"
+    if pct_value >= 34.0:
+        return "#ffc107"
+    return "#dc3545"
+
+
+def make_ring_gauge(pct_value: float, title: str, color: str | None = None) -> go.Figure:
     val = max(0.0, min(100.0, float(pct_value)))
+    active_color = color if color is not None else _tier_color_67_34_0(val)
     fig = go.Figure(
         data=[
             go.Pie(
@@ -900,7 +941,7 @@ def make_ring_gauge(pct_value: float, title: str, color: str) -> go.Figure:
                 hole=0.72,
                 sort=False,
                 direction="clockwise",
-                marker=dict(colors=[color, "#ffffff"], line=dict(color="#111111", width=1)),
+                marker=dict(colors=[active_color, "#ffffff"], line=dict(color="#111111", width=1)),
                 textinfo="none",
                 hovertemplate="%{label}: %{value:.1f}%<extra></extra>",
             )
@@ -1050,11 +1091,31 @@ top_n_per_form = st.sidebar.slider(
 
 st.sidebar.divider()
 st.sidebar.markdown("### Monte Carlo Simulation")
+mc_window_options = list(range(1, min(12, len(available_pred_months)) + 1)) if available_pred_months else list(range(1, 13))
+default_mc_idx = (
+    mc_window_options.index(min(pred_range_months, max(mc_window_options)))
+    if pred_range_months in mc_window_options
+    else min(2, len(mc_window_options) - 1)
+)
+
+
+def _format_mc_window_with_year(m: int) -> str:
+    if available_pred_months and selected_pred_start:
+        start_idx = available_pred_months.index(selected_pred_start)
+        end_idx = min(start_idx + m - 1, len(available_pred_months) - 1)
+        m_start = available_pred_months[start_idx]
+        m_end = available_pred_months[end_idx]
+        if m == 1 or m_start == m_end:
+            return f"1 Month ({m_start})"
+        return f"{m} Months ({m_start} to {m_end})"
+    return "1 Month" if m == 1 else f"{m} Months"
+
+
 mc_horizon_months = st.sidebar.selectbox(
-    "Monte Carlo Forecast Window (Months)",
-    options=[1, 3, 6, 12],
-    index=1 if pred_range_months == 3 else (0 if pred_range_months == 1 else 2),
-    format_func=lambda m: "1 Month (Per Month)" if m == 1 else f"{m} Months",
+    "Monte Carlo Forecast Window (1–12 Months)",
+    options=mc_window_options,
+    index=default_mc_idx,
+    format_func=_format_mc_window_with_year,
     key="sb_mc_horizon",
 )
 n_sims = st.sidebar.slider(
@@ -1111,7 +1172,7 @@ outbreak_prob_pct = st.sidebar.slider(
 st.sidebar.divider()
 st.sidebar.markdown("### Operational & Budget Risks")
 shrinkage_rate_pct = st.sidebar.slider(
-    "Supply Shrinkage & Defect Rate (%)",
+    "Stock Loss & Wastage Rate (%)",
     0.0,
     25.0,
     3.5,
@@ -1233,6 +1294,27 @@ with tab2:
     if not selected_pred_start or not selected_pred_end:
         st.info(f"No future months available after {cutoff_period}.")
     else:
+        # Placed first at the top of Tab 2 per groupmate feedback (pic 4)
+        st.subheader(
+            f"Model Comparison of Predicted Medicines · {patient_tag} · {form_tag} ({pred_range_label})"
+        )
+        model_comp_df = build_model_comparison_for_range(
+            forecast_dict,
+            selected_pred_start,
+            selected_pred_end,
+            dosage_form_filter=selected_dosage_form,
+            patient_filter=selected_patient_filter,
+            top_n=top_n_per_form,
+        )
+        if model_comp_df.empty:
+            st.info("No model comparison records with > 0 predicted units for this range and filter.")
+        else:
+            st.markdown(
+                render_clean_comparison_table(model_comp_df),
+                unsafe_allow_html=True,
+            )
+
+        st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
         st.subheader(
             f"Predicted Top {top_n_per_form} Medicines to Consume · {patient_tag} · {form_tag} ({pred_range_label})"
         )
@@ -1296,26 +1378,6 @@ with tab2:
                 )
             else:
                 st.caption("No Outpatient predicted data for this range/filter.")
-
-        st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
-        st.subheader(
-            f"Model Comparison of Predicted Medicines · {patient_tag} · {form_tag} ({pred_range_label})"
-        )
-        model_comp_df = build_model_comparison_for_range(
-            forecast_dict,
-            selected_pred_start,
-            selected_pred_end,
-            dosage_form_filter=selected_dosage_form,
-            patient_filter=selected_patient_filter,
-            top_n=top_n_per_form,
-        )
-        if model_comp_df.empty:
-            st.info("No model comparison records with > 0 predicted units for this range and filter.")
-        else:
-            st.markdown(
-                render_clean_comparison_table(model_comp_df),
-                unsafe_allow_html=True,
-            )
 
 with tab3:
     top_for_default = (
@@ -1540,7 +1602,7 @@ with tab3:
     balanced_cushion = max(0.0, 100.0 - stockout_risk - overstock_risk)
     model_acc_pct = max(0.0, min(100.0, 100.0 - info["MAPE"]))
 
-    window_label = "1-Month" if eff_months == 1 else f"{eff_months}-Month"
+    window_label = _format_mc_window_with_year(eff_months)
 
     st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
     c1, c2, c3 = st.columns(3)
@@ -1603,7 +1665,7 @@ with tab3:
             <div class="dash-card">
                 <div class="dash-card-title">Extra Backup Stock (Safety Stock)</div>
                 <div class="dash-card-value">{safety_stock:,} units</div>
-                <div class="dash-card-sub">+{shrinkage_rate_pct:.1f}% Shrinkage Buffer</div>
+                <div class="dash-card-sub">+{shrinkage_rate_pct:.1f}% Stock Loss &amp; Wastage Buffer</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1645,31 +1707,31 @@ with tab3:
     g1, g2, g3, g4 = st.columns(4)
     with g1:
         st.plotly_chart(
-            make_ring_gauge(model_acc_pct, "Model Accuracy", "#198754"),
+            make_ring_gauge(model_acc_pct, "Model Accuracy"),
             width="stretch",
             key="gauge_model_acc",
         )
     with g2:
         st.plotly_chart(
-            make_ring_gauge(stockout_risk, "Chance of Running Out", "#dc3545"),
+            make_ring_gauge(stockout_risk, "Chance of Running Out"),
             width="stretch",
             key="gauge_stockout",
         )
     with g3:
         st.plotly_chart(
-            make_ring_gauge(overstock_risk, "Chance of Expiry / Excess", "#ffc107"),
+            make_ring_gauge(overstock_risk, "Chance of Expiry / Excess"),
             width="stretch",
             key="gauge_overstock",
         )
     with g4:
         st.plotly_chart(
-            make_ring_gauge(balanced_cushion, "Balanced Cushion", "#0f5132"),
+            make_ring_gauge(balanced_cushion, "Balanced Cushion"),
             width="stretch",
             key="gauge_cushion",
         )
 
     st.caption(
-        f"Estimated unused/expired stock over {shelf_life_months}-month shelf-life window: ~{projected_expired_units:,} units."
+        f"Estimated unused/expired stock over {shelf_life_months}-month shelf-life window: ~{projected_expired_units:,} units. (Color scale: Green 100%–67%, Yellow 66%–34%, Red 33%–0%)"
     )
 
     fig_mc = go.Figure()
@@ -1678,7 +1740,7 @@ with tab3:
             x=total_sim_demand,
             nbinsx=45,
             name=f"Simulated {window_label} Demand",
-            marker_color="#198754",
+            marker_color="#0d6efd",
         )
     )
     fig_mc.add_vline(
@@ -1699,7 +1761,7 @@ with tab3:
         annotation_font_color="#111111",
     )
     fig_mc.update_layout(
-        title=f"Simulated {window_label} Demand Distribution ('What-If' Surge, Delay, Shrinkage & Budget Runs)",
+        title=f"Simulated {window_label} Demand Distribution ('What-If' Surge, Delay, Stock Loss & Budget Runs)",
         xaxis_title=f"Simulated {window_label} Demand (Units)",
         yaxis_title="Number of Scenarios",
     )
