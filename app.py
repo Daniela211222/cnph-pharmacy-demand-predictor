@@ -15,7 +15,7 @@ st.set_page_config(
     layout="wide",
 )
 
-# Strict Palette + Requested Model Bar Colors (#FAC55B, #FFF8B6, #20655F) + Blue Sliders + Bold Lines
+# Strict Palette + Requested Model Bar Colors (#FAC55B, #FFF8B6, #20655F) + Blue Sidebar Sliders + Bold Lines
 st.markdown(
     """
     <style>
@@ -31,20 +31,35 @@ st.markdown(
             border-right: 2px solid #0f5132;
             color: #111111;
         }
-        /* Blue sliders on sidebar */
+        /* Force all sidebar sliders (track, active bar, thumb, and labels) to blue */
+        [data-testid="stSidebar"] [data-testid="stSlider"],
+        [data-testid="stSidebar"] .stSlider {
+            --primary-color: #0d6efd !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stSlider"] [data-baseweb="slider"] > div > div,
         [data-testid="stSidebar"] [data-testid="stSlider"] [data-baseweb="slider"] > div > div > div,
         [data-testid="stSidebar"] [data-testid="stSlider"] div[role="slider"],
-        [data-testid="stSidebar"] [data-testid="stSlider"] [data-baseweb="slider"] [role="slider"] {
+        [data-testid="stSidebar"] [data-testid="stSlider"] [role="slider"] {
             background-color: #0d6efd !important;
             border-color: #0d6efd !important;
         }
         [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stThumbValue"],
         [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stTickBarMin"],
-        [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stTickBarMax"] {
+        [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stTickBarMax"],
+        [data-testid="stSidebar"] [data-testid="stSlider"] label,
+        [data-testid="stSidebar"] [data-testid="stSlider"] div[data-testid="stMarkdownContainer"] p {
             color: #0d6efd !important;
         }
+        [data-testid="stSidebar"] [data-testid="stSlider"] label,
+        [data-testid="stSidebar"] [data-testid="stSlider"] div[data-testid="stMarkdownContainer"] p {
+            color: #111111 !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stThumbValue"] {
+            color: #0d6efd !important;
+            font-weight: 700 !important;
+        }
         input[type="range"] {
-            accent-color: #0d6efd;
+            accent-color: #0d6efd !important;
         }
         .dash-card {
             background-color: #ffffff;
@@ -181,6 +196,58 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+# Inject JS helper to enforce blue color on BaseWeb slider tracks/thumbs even when inline styles are set
+st.components.v1.html(
+    """
+    <script>
+    (function() {
+        const BLUE = "#0d6efd";
+        function applyBlueSliders() {
+            const doc = window.parent.document;
+            const sidebar = doc.querySelector('[data-testid="stSidebar"]');
+            if (!sidebar) return;
+
+            const sliders = sidebar.querySelectorAll('[data-testid="stSlider"], .stSlider');
+            sliders.forEach((slider) => {
+                const thumbVal = slider.querySelector('[data-testid="stThumbValue"]');
+                if (thumbVal) {
+                    thumbVal.style.setProperty("color", BLUE, "important");
+                }
+
+                const roleSlider = slider.querySelector('[role="slider"]');
+                if (roleSlider) {
+                    roleSlider.style.setProperty("background-color", BLUE, "important");
+                    roleSlider.style.setProperty("border-color", BLUE, "important");
+                }
+
+                const bw = slider.querySelector('[data-baseweb="slider"]');
+                if (bw) {
+                    const divs = bw.querySelectorAll("div");
+                    divs.forEach((d) => {
+                        const bg = (d.style.backgroundColor || d.style.background || "").toLowerCase();
+                        const h = parseFloat(d.getBoundingClientRect().height || 0);
+                        const w = parseFloat(d.getBoundingClientRect().width || 0);
+                        if (
+                            d.getAttribute("role") === "slider" ||
+                            (h > 0 && h <= 8 && w > 0 && bg && bg !== "transparent" && !bg.includes("230") && !bg.includes("220") && !bg.includes("240"))
+                        ) {
+                            d.style.setProperty("background-color", BLUE, "important");
+                        }
+                    });
+                }
+            });
+        }
+
+        applyBlueSliders();
+        const observer = new MutationObserver(applyBlueSliders);
+        observer.observe(window.parent.document.body, { childList: true, subtree: true });
+        setInterval(applyBlueSliders, 400);
+    })();
+    </script>
+    """,
+    height=0,
+)
+
 CSV_FILENAME = "CNPH_Official_Datas.csv"
 
 PALETTE = ["#198754", "#0f5132", "#ffc107", "#dc3545"]
@@ -292,7 +359,6 @@ def classify_patient_type(med_name: str, dosage_form: str) -> str:
     form_low = str(dosage_form).lower()
     text = f"{med_low} {form_low}"
 
-    # Pure oral / external / outpatient-leaning dosage forms unless explicitly hospital/IV/ICU/ER
     outpatient_leaning_forms = {
         "bag", "bottle", "capsule", "cream", "dental carpule", "drops",
         "enema", "eye drops", "eye ointment", "inhaler", "ointment",
