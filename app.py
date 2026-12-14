@@ -43,13 +43,6 @@ st.markdown(
             background-color: #0d6efd !important;
             border-color: #0d6efd !important;
         }
-        [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stThumbValue"],
-        [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stTickBarMin"],
-        [data-testid="stSidebar"] [data-testid="stSlider"] [data-testid="stTickBarMax"],
-        [data-testid="stSidebar"] [data-testid="stSlider"] label,
-        [data-testid="stSidebar"] [data-testid="stSlider"] div[data-testid="stMarkdownContainer"] p {
-            color: #0d6efd !important;
-        }
         [data-testid="stSidebar"] [data-testid="stSlider"] label,
         [data-testid="stSidebar"] [data-testid="stSlider"] div[data-testid="stMarkdownContainer"] p {
             color: #111111 !important;
@@ -285,7 +278,7 @@ def _clean_text_series(series: pd.Series, fallback: str = "UNSPECIFIED") -> pd.S
 
 
 def normalize_dosage_form(med_name: str, dosage_form: str) -> str:
-    """Standardize dosage forms, fix D5050, and map known medicines so they don't show as UNSPECIFIED."""
+    """Standardize dosage forms, fix D5050, and preserve Chewable/Effervescent/Softgel/Respule/Rapihaler/Piece."""
     med_low = str(med_name).strip().lower()
     raw = str(dosage_form).strip()
     low = raw.lower()
@@ -310,6 +303,16 @@ def normalize_dosage_form(med_name: str, dosage_form: str) -> str:
             return "I.V. FLUID"
 
     if low in ("", "nan", "none", "unspecified", "n/a"):
+        if "rapihaler" in med_low:
+            return "RAPIHALER"
+        if "respule" in med_low:
+            return "RESPULE"
+        if "effervescent" in med_low:
+            return "EFFERVESCENT TABLET"
+        if "chewable" in med_low:
+            return "CHEWABLE TABLET"
+        if "softgel" in med_low:
+            return "SOFTGEL CAPSULE"
         if any(k in med_low for k in ["d5lr", "d5nss", "pnss", "plrs", "d5w", "d10w", "iv fluid", "saline", "lactated ringer"]):
             return "I.V. FLUID"
         if "suspension" in med_low:
@@ -324,27 +327,27 @@ def normalize_dosage_form(med_name: str, dosage_form: str) -> str:
             return "SOLUTION"
         return "UNSPECIFIED"
 
-    # Merge case & variant duplicates
+    # Preserve distinct forms before generic tablet/capsule/inhaler checks
     if low == "eneme":
         return "ENEMA"
+    if "rapihaler" in low or "rapihaler" in med_low:
+        return "RAPIHALER"
+    if "respule" in low or "respule" in med_low:
+        return "RESPULE"
+    if "effervescent" in low or "effervescent" in med_low:
+        return "EFFERVESCENT TABLET"
+    if "chewable" in low or "chewable" in med_low:
+        return "CHEWABLE TABLET"
+    if "softgel" in low or "softgel" in med_low:
+        return "SOFTGEL CAPSULE"
+    if low in ("piece", "pieces", "pc", "pcs"):
+        return "PIECE"
     if "pre-filled" in low or "prefilled" in low:
         return "PRE-FILLED SYRINGE"
     if "50ml/vial" in low or low == "vial" or "vial" in low:
         return "VIAL"
-    if "respule" in low:
-        return "RESPULE"
     if low == "bag" or "iv bag" in low or "infusion bag" in low:
         return "BAG"
-    if "rapihaler" in low:
-        return "RAPIHALER"
-    if "effervescent" in low:
-        return "EFFERVESCENT TABLET"
-    if "chewable" in low:
-        return "CHEWABLE TABLET"
-    if "softgel" in low:
-        return "SOFTGEL CAPSULE"
-    if low in ("piece", "pieces", "pc", "pcs"):
-        return "PIECE"
     if low == "solution" or "oral solution" in low:
         return "SOLUTION"
     if any(k in low for k in ["iv fluid", "i.v fluid", "i.v. fluid", "infusion"]):
@@ -356,7 +359,7 @@ def normalize_dosage_form(med_name: str, dosage_form: str) -> str:
 def classify_patient_type(med_name: str, dosage_form: str) -> str:
     """Strictly separate Inpatient and Outpatient (Hemodialysis removed)."""
     med_low = str(med_name).lower()
-    form_low = str(dosage_form).lower()
+    form_low = str(dosage_form).strip().lower()
     text = f"{med_low} {form_low}"
 
     outpatient_leaning_forms = {
@@ -367,17 +370,18 @@ def classify_patient_type(med_name: str, dosage_form: str) -> str:
         "effervescent tablet", "piece", "rapihaler", "respule",
         "softgel capsule", "solution",
     }
+    if form_low in outpatient_leaning_forms:
+        return "Outpatient"
+
     inpatient_markers = [
         "vial", "ampoule", "ampule", "i.v", "iv ", "intravenous", "infusion",
-        "injection", "inj", "nebul", "respule", "icu", "ward", "dextrose",
+        "injection", "inj", "nebul", "icu", "ward", "dextrose",
         "normal saline", "lactated ringer", "dopamine", "d5050",
         "norepinephrine", "epinephrine", "atropine", "tetanus", "rabies",
         "fentanyl", "ketamine", "propofol", "suxamethonium", "ketorolac",
     ]
     if any(k in text for k in inpatient_markers):
         return "Inpatient"
-    if form_low in outpatient_leaning_forms:
-        return "Outpatient"
     return "Outpatient"
 
 
@@ -1030,25 +1034,25 @@ def make_ring_gauge(pct_value: float, title: str, color: str | None = None) -> g
     fig.update_layout(
         title=dict(text=title, x=0.5, font=dict(size=13, color="#111111")),
         showlegend=False,
-        margin=dict(t=36, b=8, l=8, r=8),
-        height=175,
+        margin=dict(t=42, b=8, l=8, r=8),
+        height=180,
         paper_bgcolor="#ffffff",
         plot_bgcolor="#ffffff",
     )
     return fig
 
 
-def style_chart_theme(fig: go.Figure, height: int = 360) -> go.Figure:
+def style_chart_theme(fig: go.Figure, height: int = 360, top_margin: int = 68) -> go.Figure:
     fig.update_layout(
         height=height,
         paper_bgcolor="#ffffff",
         plot_bgcolor="#ffffff",
         font=dict(color="#111111"),
-        title_font=dict(color="#111111"),
+        title=dict(y=0.97, yanchor="top", font=dict(color="#111111")),
         legend=dict(font=dict(color="#111111")),
         xaxis=dict(gridcolor="#e5e5e5", zerolinecolor="#111111", tickfont=dict(color="#111111"), title_font=dict(color="#111111")),
         yaxis=dict(gridcolor="#e5e5e5", zerolinecolor="#111111", tickfont=dict(color="#111111"), title_font=dict(color="#111111")),
-        margin=dict(t=46, b=36, l=24, r=24),
+        margin=dict(t=top_margin, b=36, l=24, r=24),
     )
     return fig
 
@@ -1337,7 +1341,7 @@ with tab1:
                 color_discrete_sequence=["#198754"],
             )
             st.plotly_chart(
-                style_chart_theme(fig_in_hist, height=340),
+                style_chart_theme(fig_in_hist, height=350),
                 width="stretch",
                 key="bar_inpatient_consumed",
             )
@@ -1356,7 +1360,7 @@ with tab1:
                 color_discrete_sequence=["#ffc107"],
             )
             st.plotly_chart(
-                style_chart_theme(fig_out_hist, height=340),
+                style_chart_theme(fig_out_hist, height=350),
                 width="stretch",
                 key="bar_outpatient_consumed",
             )
@@ -1425,7 +1429,7 @@ with tab2:
                     color_discrete_sequence=["#198754"],
                 )
                 st.plotly_chart(
-                    style_chart_theme(fig_in_pred, height=340),
+                    style_chart_theme(fig_in_pred, height=350),
                     width="stretch",
                     key="bar_inpatient_predicted",
                 )
@@ -1444,7 +1448,7 @@ with tab2:
                     color_discrete_sequence=["#ffc107"],
                 )
                 st.plotly_chart(
-                    style_chart_theme(fig_out_pred, height=340),
+                    style_chart_theme(fig_out_pred, height=350),
                     width="stretch",
                     key="bar_outpatient_predicted",
                 )
@@ -1722,7 +1726,7 @@ with tab3:
         color_discrete_sequence=["#198754"],
     )
     st.plotly_chart(
-        style_chart_theme(fig_ts, height=330),
+        style_chart_theme(fig_ts, height=340, top_margin=68),
         width="stretch",
         key="chart_med_ts_hist_only",
     )
@@ -1838,7 +1842,7 @@ with tab3:
         yaxis_title="Number of Scenarios",
     )
     st.plotly_chart(
-        style_chart_theme(fig_mc, height=340),
+        style_chart_theme(fig_mc, height=360, top_margin=72),
         width="stretch",
         key="chart_mc_hist",
     )
