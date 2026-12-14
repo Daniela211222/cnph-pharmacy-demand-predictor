@@ -137,13 +137,16 @@ st.markdown(
             border-bottom: 3px solid #0d6efd !important;
         }
 
-        /* Clean non-overlapping HTML table & per-model accuracy bars */
+        /* Compact scrollable table container (shows ~10-12 rows at once with vertical & horizontal scroll) */
         .table-scroll-wrap {
             width: 100%;
+            max-height: 430px;
             overflow-x: auto;
+            overflow-y: auto;
             border-top: 3px solid #0f5132;
             border-bottom: 3px solid #0f5132;
             margin: 8px 0 14px 0;
+            background-color: #ffffff;
         }
         table.cnph-comp-table {
             width: 100%;
@@ -153,6 +156,9 @@ st.markdown(
             background-color: #ffffff;
         }
         table.cnph-comp-table th {
+            position: sticky;
+            top: 0;
+            z-index: 5;
             background-color: #f4f6f5;
             color: #0f5132;
             font-weight: 700;
