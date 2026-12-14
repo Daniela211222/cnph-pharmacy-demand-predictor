@@ -308,10 +308,20 @@ def _clean_text_series(series: pd.Series, fallback: str = "UNSPECIFIED") -> pd.S
 
 
 def normalize_dosage_form(med_name: str, dosage_form: str) -> str:
-    """Standardize dosage forms, fix D5050, and preserve Chewable/Effervescent/Softgel/Respule/Rapihaler/Piece."""
+    """Standardize dosage forms, unify Ampoule/Ampule, fix D5050/Valsartan/Donation Paracetamol."""
     med_low = str(med_name).strip().lower()
     raw = str(dosage_form).strip()
     low = raw.lower()
+
+    # Unify Ampoule and Ampule immediately
+    if low in ("ampoule", "ampule", "ampoules", "ampules") or "ampoule" in low or "ampule" in low:
+        return "AMPOULE"
+
+    # Explicit medicine overrides requested by groupmates
+    if "valsartan" in med_low:
+        return "TABLET"
+    if "paracetamol" in med_low and ("10mg/ml" in med_low or "100m" in med_low or "donation" in med_low):
+        return "SOLUTION"
 
     # Fix Unspecified D5050 -> I.V. FLUID
     if "d5050" in med_low or "d50/50" in med_low or "dextrose 50%" in med_low:
@@ -1178,7 +1188,7 @@ else:
     col_m1, col_m2 = st.sidebar.columns(2)
     with col_m1:
         selected_pred_start = st.selectbox(
-            "Predict From (Month-Year)",
+            "Predict From (Year-Month)",
             options=available_pred_months,
             index=0,
             key="sb_pred_start",
@@ -1187,7 +1197,7 @@ else:
     default_end_idx = min(2, len(valid_end_months) - 1)
     with col_m2:
         selected_pred_end = st.selectbox(
-            "Predict Until (Month-Year)",
+            "Predict Until (Year-Month)",
             options=valid_end_months,
             index=default_end_idx,
             key="sb_pred_end",
@@ -1277,7 +1287,7 @@ std_lead_days = st.sidebar.slider(
 base_z_score = st.sidebar.slider(
     "Stockout Protection Level (Safety Cushion)",
     1.0,
-    3.09,
+    5.0,
     1.65,
     step=0.05,
     key="sl_base_z",
@@ -1627,7 +1637,7 @@ with tab3:
     inpatient_prio_mult = 1.15 if selected_pt_type == "Inpatient" else 1.00
 
     if is_prio_item:
-        effective_z = 3.09
+        effective_z = max(base_z_score, 3.09)
     elif "Essential" in selected_ven:
         effective_z = max(base_z_score, 2.33 if "Inpatient" in selected_care else 2.05)
     else:
