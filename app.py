@@ -1042,13 +1042,13 @@ def make_ring_gauge(pct_value: float, title: str, color: str | None = None) -> g
     return fig
 
 
-def style_chart_theme(fig: go.Figure, height: int = 360, top_margin: int = 68) -> go.Figure:
+def style_chart_theme(fig: go.Figure, height: int = 360, top_margin: int = 82, title_y: float = 1.14) -> go.Figure:
     fig.update_layout(
         height=height,
         paper_bgcolor="#ffffff",
         plot_bgcolor="#ffffff",
         font=dict(color="#111111"),
-        title=dict(y=0.97, yanchor="top", font=dict(color="#111111")),
+        title=dict(y=title_y, yanchor="top", font=dict(color="#111111")),
         legend=dict(font=dict(color="#111111")),
         xaxis=dict(gridcolor="#e5e5e5", zerolinecolor="#111111", tickfont=dict(color="#111111"), title_font=dict(color="#111111")),
         yaxis=dict(gridcolor="#e5e5e5", zerolinecolor="#111111", tickfont=dict(color="#111111"), title_font=dict(color="#111111")),
@@ -1341,7 +1341,7 @@ with tab1:
                 color_discrete_sequence=["#198754"],
             )
             st.plotly_chart(
-                style_chart_theme(fig_in_hist, height=350),
+                style_chart_theme(fig_in_hist, height=365, top_margin=82, title_y=1.15),
                 width="stretch",
                 key="bar_inpatient_consumed",
             )
@@ -1360,7 +1360,7 @@ with tab1:
                 color_discrete_sequence=["#ffc107"],
             )
             st.plotly_chart(
-                style_chart_theme(fig_out_hist, height=350),
+                style_chart_theme(fig_out_hist, height=365, top_margin=82, title_y=1.15),
                 width="stretch",
                 key="bar_outpatient_consumed",
             )
@@ -1429,7 +1429,7 @@ with tab2:
                     color_discrete_sequence=["#198754"],
                 )
                 st.plotly_chart(
-                    style_chart_theme(fig_in_pred, height=350),
+                    style_chart_theme(fig_in_pred, height=365, top_margin=82, title_y=1.15),
                     width="stretch",
                     key="bar_inpatient_predicted",
                 )
@@ -1448,7 +1448,7 @@ with tab2:
                     color_discrete_sequence=["#ffc107"],
                 )
                 st.plotly_chart(
-                    style_chart_theme(fig_out_pred, height=350),
+                    style_chart_theme(fig_out_pred, height=365, top_margin=82, title_y=1.15),
                     width="stretch",
                     key="bar_outpatient_predicted",
                 )
@@ -1726,7 +1726,7 @@ with tab3:
         color_discrete_sequence=["#198754"],
     )
     st.plotly_chart(
-        style_chart_theme(fig_ts, height=340, top_margin=68),
+        style_chart_theme(fig_ts, height=355, top_margin=82, title_y=1.15),
         width="stretch",
         key="chart_med_ts_hist_only",
     )
@@ -1842,7 +1842,7 @@ with tab3:
         yaxis_title="Number of Scenarios",
     )
     st.plotly_chart(
-        style_chart_theme(fig_mc, height=360, top_margin=72),
+        style_chart_theme(fig_mc, height=375, top_margin=88, title_y=1.15),
         width="stretch",
         key="chart_mc_hist",
     )
