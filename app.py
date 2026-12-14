@@ -919,8 +919,32 @@ def _acc_bar_html(pct: float, css_class: str) -> str:
     )
 
 
+def _format_cell_value(col: str, val) -> str:
+    if isinstance(val, float):
+        if "MAPE" in col or "%" in col:
+            return f"{val:.2f}"
+        return f"{val:,.1f}"
+    if isinstance(val, (int, np.integer)) and col != "Rank":
+        return f"{val:,}"
+    return str(val)
+
+
 def render_clean_comparison_table(df_comp: pd.DataFrame) -> str:
-    nowrap_cols = {"Rank", "Item Code", "Dosage_Form", "Patient_Type", "MA MAPE (%)", "ES MAPE (%)", "ARIMA MAPE (%)", "Best_Model"}
+    nowrap_cols = {
+        "Rank",
+        "Item Code",
+        "Dosage_Form",
+        "Patient_Type",
+        "Status",
+        "VEN Tier",
+        "Best_Model",
+        "MA MAPE (%)",
+        "ES MAPE (%)",
+        "ARIMA MAPE (%)",
+        "MAPE (%)",
+        "Monthly_Consumption",
+        "Predicted_Consumption",
+    }
     bar_cols = {"MA Accuracy (%)", "ES Accuracy (%)", "ARIMA Accuracy (%)"}
 
     headers_html = "".join(f"<th>{col}</th>" for col in df_comp.columns)
@@ -932,11 +956,11 @@ def render_clean_comparison_table(df_comp: pd.DataFrame) -> str:
             if col in bar_cols:
                 cells.append(f'<td class="nowrap-col">{val}</td>')
             elif col in nowrap_cols:
-                cells.append(f'<td class="nowrap-col">{val}</td>')
+                cells.append(f'<td class="nowrap-col">{_format_cell_value(col, val)}</td>')
             elif col == "Medicine_Name":
-                cells.append(f'<td class="med-col">{val}</td>')
+                cells.append(f'<td class="med-col">{_format_cell_value(col, val)}</td>')
             else:
-                cells.append(f"<td>{val}</td>")
+                cells.append(f"<td>{_format_cell_value(col, val)}</td>")
         body_rows.append(f"<tr>{''.join(cells)}</tr>")
 
     return (
@@ -1352,7 +1376,10 @@ with tab1:
             f"No recorded consumption (> 0 units) for {selected_hist_month} under `{patient_tag}` and `{form_tag}`."
         )
     else:
-        st.dataframe(top_hist, width="stretch", hide_index=True, key="df_top_hist")
+        st.markdown(
+            render_clean_comparison_table(top_hist),
+            unsafe_allow_html=True,
+        )
 
     st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
     st.markdown("#### Inpatient & Outpatient Summary per Dosage Form (Consumed)")
@@ -1436,7 +1463,10 @@ with tab2:
         if top_pred.empty:
             st.info("Selected prediction range has no predicted items (> 0 units) for this filter.")
         else:
-            st.dataframe(top_pred, width="stretch", hide_index=True, key="df_top_pred")
+            st.markdown(
+                render_clean_comparison_table(top_pred),
+                unsafe_allow_html=True,
+            )
 
         st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
         st.markdown("#### Inpatient & Outpatient Summary per Dosage Form (Predicted)")
