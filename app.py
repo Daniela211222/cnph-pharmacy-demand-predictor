@@ -1297,7 +1297,7 @@ st.sidebar.markdown("#### Emergency & Seasonal Spike")
 surge_uplift_pct = st.sidebar.slider(
     "Seasonal / Outbreak Demand Spike (%)",
     0,
-    150,
+    100,
     25,
     step=5,
     key="sl_surge_uplift",
@@ -1316,7 +1316,7 @@ st.sidebar.markdown("### Operational & Budget Risks")
 shrinkage_rate_pct = st.sidebar.slider(
     "Stock Loss & Wastage Rate (%)",
     0.0,
-    25.0,
+    100.0,
     3.5,
     step=0.5,
     key="sl_shrinkage",
@@ -1324,7 +1324,7 @@ shrinkage_rate_pct = st.sidebar.slider(
 shelf_life_months = st.sidebar.slider(
     "Shelf-Life / Expiry Window (Months)",
     3,
-    36,
+    60,
     12,
     step=1,
     key="sl_shelf_life",
@@ -1697,7 +1697,7 @@ with tab3:
         + (((daily_demand * eff_months) ** 2) * (std_lead_days**2)),
     )
     shrinkage_factor = 1.0 - (shrinkage_rate_pct / 100.0)
-    safe_shrinkage = max(0.50, shrinkage_factor)
+    safe_shrinkage = max(0.01, shrinkage_factor)
 
     raw_safety_stock = max(min_emergency_floor, np.ceil(effective_z * np.sqrt(var_term)))
     safety_stock = int(np.ceil(raw_safety_stock / safe_shrinkage))
@@ -1734,7 +1734,7 @@ with tab3:
     sim_shrink = np.clip(
         np.random.normal(shrinkage_rate_pct / 100.0, max(0.005, (shrinkage_rate_pct / 100.0) * 0.35), n_sims),
         0.0,
-        0.50,
+        0.99,
     )
     usable_starting_inv = starting_inv * (1.0 - sim_shrink)
 
