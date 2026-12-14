@@ -55,16 +55,27 @@ st.markdown(
             accent-color: #0d6efd !important;
         }
 
-        /* Floating pill background for Plotly modebar icons like dataframe toolbar */
+        /* Show Plotly modebar icons + background pill ONLY when hovering over the chart */
         .js-plotly-plot .plotly .modebar {
             top: 4px !important;
             right: 8px !important;
-            background-color: rgba(255, 255, 255, 0.95) !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+            background-color: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            transition: opacity 0.15s ease-in-out;
+            z-index: 20 !important;
+        }
+        .js-plotly-plot:hover .plotly .modebar,
+        .plotly:hover .modebar {
+            opacity: 1 !important;
+            pointer-events: auto !important;
+            background-color: rgba(255, 255, 255, 0.96) !important;
             border: 1px solid #d8dee4 !important;
             border-radius: 6px !important;
             padding: 2px 6px !important;
             box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08) !important;
-            z-index: 20 !important;
         }
 
         .dash-card {
