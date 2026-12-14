@@ -214,6 +214,60 @@ st.markdown(
             color: #111111;
             white-space: nowrap;
         }
+
+        /* Summary Results Table (Pic 4 style) */
+        .summary-badge {
+            display: inline-block;
+            background-color: #e9f7ef;
+            color: #0f5132;
+            font-weight: 600;
+            font-size: 0.82rem;
+            padding: 4px 10px;
+            border-radius: 6px;
+            margin-bottom: 8px;
+        }
+        .summary-table-wrap {
+            width: 100%;
+            overflow-x: auto;
+            border-top: 2px solid #0f5132;
+            border-bottom: 2px solid #0f5132;
+            background-color: #ffffff;
+            margin: 6px 0 18px 0;
+        }
+        table.cnph-summary-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.84rem;
+            color: #111111;
+            background-color: #ffffff;
+        }
+        table.cnph-summary-table th {
+            background-color: #ffffff;
+            color: #111111;
+            font-weight: 700;
+            text-align: left;
+            padding: 10px 10px;
+            border-bottom: 2px solid #0f5132;
+            vertical-align: bottom;
+            line-height: 1.25;
+        }
+        table.cnph-summary-table td {
+            padding: 12px 10px;
+            border-bottom: 1px solid #e2e8f0;
+            vertical-align: top;
+            line-height: 1.35;
+        }
+        .sum-main {
+            font-weight: 700;
+            color: #111111;
+            display: block;
+        }
+        .sum-sub {
+            font-size: 0.77rem;
+            color: #52606d;
+            display: block;
+            margin-top: 2px;
+        }
     </style>
     """,
     unsafe_allow_html=True,
@@ -983,6 +1037,99 @@ def render_clean_comparison_table(df_comp: pd.DataFrame) -> str:
     )
 
 
+def render_monte_carlo_summary_table(
+    window_short_label: str,
+    window_range_label: str,
+    chosen_code: str,
+    med_name: str,
+    dosage_form: str,
+    patient_type: str,
+    safety_stock: int,
+    shrinkage_pct: float,
+    rop: int,
+    priority_reserve: int,
+    required_budget: float,
+    inflation_pct: float,
+    stockout_risk: float,
+    overstock_risk: float,
+    balanced_cushion: float,
+    reorder_date_str: str,
+    start_stock_date_str: str,
+    starting_inv: int,
+) -> str:
+    """Render clean Pic-4 style summary table for Monte Carlo & Forecast results."""
+    return f"""
+    <div class="summary-badge">Camarines Norte Provincial Hospital (CNPH) Pharmacy Consumption &amp; Demand Predictor</div>
+    <div class="summary-table-wrap">
+        <table class="cnph-summary-table">
+            <thead>
+                <tr>
+                    <th>Forecast<br>Window</th>
+                    <th>Medicine Name</th>
+                    <th>Extra Backup<br>Stock</th>
+                    <th>Reorder Level<br>(ROP)</th>
+                    <th>{patient_type}<br>Reserve</th>
+                    <th>Required<br>Budget</th>
+                    <th>Risk of<br>Stockout</th>
+                    <th>Risk of<br>Expiry</th>
+                    <th>Balanced<br>Cushion</th>
+                    <th>Reorder Timing<br>(Month &amp; Day)</th>
+                    <th>Starting Stock<br>(Month &amp; Day)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>
+                        <span class="sum-main">{window_short_label}</span>
+                        <span class="sum-sub">{window_range_label}</span>
+                    </td>
+                    <td>
+                        <span class="sum-main">{chosen_code} — {med_name}</span>
+                        <span class="sum-sub">({dosage_form} · {patient_type})</span>
+                    </td>
+                    <td>
+                        <span class="sum-main">{safety_stock:,} units</span>
+                        <span class="sum-sub">+{shrinkage_pct:.1f}% wastage</span>
+                    </td>
+                    <td>
+                        <span class="sum-main">{rop:,} units</span>
+                        <span class="sum-sub">Trigger threshold</span>
+                    </td>
+                    <td>
+                        <span class="sum-main">{priority_reserve:,} units</span>
+                        <span class="sum-sub">Ring-fenced ({patient_type})</span>
+                    </td>
+                    <td>
+                        <span class="sum-main">₱{required_budget:,.0f}</span>
+                        <span class="sum-sub">+{inflation_pct:.1f}%/yr inflation</span>
+                    </td>
+                    <td>
+                        <span class="sum-main">{stockout_risk:.1f}%</span>
+                        <span class="sum-sub">Chance of Running Out</span>
+                    </td>
+                    <td>
+                        <span class="sum-main">{overstock_risk:.1f}%</span>
+                        <span class="sum-sub">Chance of Expiry / Excess</span>
+                    </td>
+                    <td>
+                        <span class="sum-main">{balanced_cushion:.1f}%</span>
+                        <span class="sum-sub">Safe balance</span>
+                    </td>
+                    <td>
+                        <span class="sum-main">When stock drops to {rop:,} units</span>
+                        <span class="sum-sub">(~{reorder_date_str})</span>
+                    </td>
+                    <td>
+                        <span class="sum-main">{starting_inv:,} units</span>
+                        <span class="sum-sub">({start_stock_date_str})</span>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    """
+
+
 def build_model_comparison_for_range(
     forecast_dict: dict,
     start_month_str: str,
@@ -1721,6 +1868,27 @@ with tab3:
 
     starting_inv = int(round(effective_order_units + safety_stock))
 
+    # Compute Start Stock Date & Estimated Reorder Date (Month & Day) across the selected window
+    if selected_pred_start:
+        start_period = pd.Period(selected_pred_start, freq="M")
+    else:
+        start_period = cutoff_period + 1
+    start_stock_dt = start_period.to_timestamp(how="start")
+    end_period = start_period + (eff_months - 1)
+    end_stock_dt = end_period.to_timestamp(how="end")
+
+    total_window_days = max(1.0, float(eff_months) * 30.0)
+    units_to_rop = max(0.0, float(starting_inv - rop))
+    if window_demand > 0:
+        days_until_rop = (units_to_rop / window_demand) * total_window_days
+    else:
+        days_until_rop = total_window_days
+    days_until_rop = max(0.0, min(total_window_days, days_until_rop))
+    reorder_dt = start_stock_dt + pd.Timedelta(days=int(round(days_until_rop)))
+
+    start_stock_date_str = start_stock_dt.strftime("%b %d, %Y")
+    reorder_date_str = reorder_dt.strftime("%b %d, %Y")
+
     np.random.seed(42)
     sim_monthly = np.maximum(0.0, np.random.normal(monthly_mean, monthly_std, (n_sims, eff_months)))
     outbreak_draws = np.random.rand(n_sims) < (outbreak_prob_pct / 100.0)
@@ -1750,6 +1918,8 @@ with tab3:
     model_acc_pct = max(0.0, min(100.0, 100.0 - info["MAPE"]))
 
     window_label = _format_mc_window_with_year(eff_months)
+    window_short_label = f"{start_stock_dt.strftime('%b')} – {end_stock_dt.strftime('%b %Y')}" if start_period != end_period else start_stock_dt.strftime("%b %Y")
+    window_range_label = f"{start_period} to {end_period}"
 
     st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
     c1, c2, c3 = st.columns(3)
@@ -1823,7 +1993,7 @@ with tab3:
             <div class="dash-card">
                 <div class="dash-card-title">Reorder Level (ROP)</div>
                 <div class="dash-card-value">{rop:,} units</div>
-                <div class="dash-card-sub">{selected_service}</div>
+                <div class="dash-card-sub">Est. Reorder Date: ~{reorder_date_str}</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1878,7 +2048,87 @@ with tab3:
         )
 
     st.caption(
-        f"Estimated unused/expired stock over {shelf_life_months}-month shelf-life window: ~{projected_expired_units:,} units. (Color scale: Green 100%–67%, Yellow 66%–34%, Red 33%–0%)"
+        f"Estimated unused/expired stock over {shelf_life_months}-month shelf-life window: ~{projected_expired_units:,} units. · Start Stock: {starting_inv:,} units ({start_stock_date_str}) · Est. Reorder Timing: ~{reorder_date_str} (ROP: {rop:,} units). (Color scale: Green 100%–67%, Yellow 66%–34%, Red 33%–0%)"
+    )
+
+    # Pic 2 & Pic 4: Clean Summary Table
+    st.markdown(
+        render_monte_carlo_summary_table(
+            window_short_label=window_short_label,
+            window_range_label=window_range_label,
+            chosen_code=chosen_code,
+            med_name=info["Medicine_Name"],
+            dosage_form=info["Dosage_Form"],
+            patient_type=selected_pt_type,
+            safety_stock=safety_stock,
+            shrinkage_pct=shrinkage_rate_pct,
+            rop=rop,
+            priority_reserve=priority_ringfence,
+            required_budget=required_budget_php,
+            inflation_pct=annual_inflation_pct,
+            stockout_risk=stockout_risk,
+            overstock_risk=overstock_risk,
+            balanced_cushion=balanced_cushion,
+            reorder_date_str=reorder_date_str,
+            start_stock_date_str=start_stock_date_str,
+            starting_inv=starting_inv,
+        ),
+        unsafe_allow_html=True,
+    )
+
+    # Pic 3: Month-by-Month Projected Trajectory + Reorder & Start Stock Markers + Monte Carlo Histogram
+    months_idx = np.arange(1, eff_months + 1)
+    month_dates_list = [
+        (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
+        for i in months_idx
+    ]
+    cum_demand_by_month = np.cumsum(np.full(eff_months, monthly_mean))
+    rem_stock_by_month = np.maximum(0.0, starting_inv - cum_demand_by_month)
+
+    fig_sched = go.Figure()
+    fig_sched.add_trace(
+        go.Bar(
+            x=month_dates_list,
+            y=np.round(cum_demand_by_month, 0),
+            name=f"Cumulative Projected Demand ({eff_months}M)",
+            marker_color="#198754",
+        )
+    )
+    fig_sched.add_trace(
+        go.Scatter(
+            x=month_dates_list,
+            y=np.round(rem_stock_by_month, 0),
+            name="Remaining Projected Stock",
+            mode="lines+markers",
+            line=dict(color="#0d6efd", width=3),
+        )
+    )
+    fig_sched.add_hline(
+        y=rop,
+        line_dash="dot",
+        line_color="#dc3545",
+        annotation_text=f"Reorder Level ({rop:,} units) · Est. ~{reorder_date_str}",
+        annotation_position="top left",
+        annotation_font_color="#111111",
+    )
+    fig_sched.add_hline(
+        y=starting_inv,
+        line_dash="dash",
+        line_color="#ffc107",
+        line_width=3,
+        annotation_text=f"Starting Stock ({starting_inv:,} units) · {start_stock_date_str}",
+        annotation_position="bottom right",
+        annotation_font_color="#111111",
+    )
+    fig_sched.update_layout(
+        title=f"Month-by-Month Stock & Reorder Schedule ({window_label}) · Start: {start_stock_date_str} | Est. Reorder: ~{reorder_date_str}",
+        xaxis_title="Forecast Month",
+        yaxis_title="Units",
+    )
+    st.plotly_chart(
+        style_chart_theme(fig_sched, height=350, top_margin=84, title_y=0.95),
+        width="stretch",
+        key="chart_month_schedule",
     )
 
     fig_mc = go.Figure()
@@ -1894,7 +2144,7 @@ with tab3:
         x=rop,
         line_dash="dot",
         line_color="#dc3545",
-        annotation_text=f"Reorder Level ({rop:,})",
+        annotation_text=f"Reorder Level ({rop:,}) · ~{reorder_date_str}",
         annotation_position="top left",
         annotation_font_color="#111111",
     )
@@ -1903,7 +2153,7 @@ with tab3:
         line_dash="dash",
         line_color="#ffc107",
         line_width=3,
-        annotation_text=f"Starting Stock ({starting_inv:,})",
+        annotation_text=f"Starting Stock ({starting_inv:,}) · {start_stock_date_str}",
         annotation_position="top right",
         annotation_font_color="#111111",
     )
