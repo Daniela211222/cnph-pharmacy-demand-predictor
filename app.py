@@ -1144,7 +1144,7 @@ def build_combined_monte_carlo_reorder_chart(
     start_stock_date_str: str,
     reorder_date_str: str,
 ) -> tuple[go.Figure, list[str]]:
-    """Build unified Pic-2 style chart: Demand Histogram + Monthly Stock Line + Reorder Point Callout + Status List."""
+    """Build unified chart: Demand Histogram + Monthly Stock Line + Reorder Point Callout + Status List."""
     months_idx = np.arange(1, eff_months + 1)
     month_short_labels = [
         (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
@@ -1157,8 +1157,6 @@ def build_combined_monte_carlo_reorder_chart(
     demand_max = float(np.max(total_sim_demand)) if len(total_sim_demand) > 0 else 100.0
     x_right_limit = max(demand_max * 1.05, float(starting_inv) * 1.15, float(rop) * 1.15, 100.0)
 
-    # Map each forecast month's remaining stock onto the horizontal axis so the trajectory line
-    # sweeps smoothly across the chart from Start Stock toward the Reorder Level
     if eff_months == 1:
         traj_x = [min(x_right_limit * 0.92, float(rop) + (float(starting_inv) - float(rop)) * 0.5)]
     else:
@@ -1166,11 +1164,9 @@ def build_combined_monte_carlo_reorder_chart(
         x_end_pt = min(x_right_limit * 0.96, float(rop) * 0.98)
         traj_x = np.linspace(x_start_pt, x_end_pt, eff_months).tolist()
 
-    # Estimate counts/levels for hover and timeline notes
-    hist_counts, hist_edges = np.histogram(total_sim_demand, bins=45)
+    hist_counts, _ = np.histogram(total_sim_demand, bins=45)
     max_hist_y = max(int(np.max(hist_counts)) if len(hist_counts) > 0 else 100, 100)
 
-    # Scale remaining stock into chart y-space if needed while showing exact unit values in text/hover
     top_stock_ref = max(float(starting_inv), float(rop), 1.0)
     y_upper_target = max_hist_y * 1.08
     stock_to_y = y_upper_target / top_stock_ref
@@ -1192,7 +1188,6 @@ def build_combined_monte_carlo_reorder_chart(
         )
     )
 
-    # Vertical dashed lines for Reorder Level and Starting Stock
     fig.add_vline(
         x=rop_x,
         line_dash="dot",
@@ -1208,7 +1203,6 @@ def build_combined_monte_carlo_reorder_chart(
         name=f"Starting Stock ({starting_inv:,} units) · {start_stock_date_str}",
     )
 
-    # Descending monthly stock trajectory line
     fig.add_trace(
         go.Scatter(
             x=traj_x,
@@ -1224,7 +1218,6 @@ def build_combined_monte_carlo_reorder_chart(
         )
     )
 
-    # Reorder trigger point marker
     fig.add_trace(
         go.Scatter(
             x=[rop_x],
@@ -1236,7 +1229,6 @@ def build_combined_monte_carlo_reorder_chart(
         )
     )
 
-    # Badge annotations (Starting Stock badge & Red Estimated Reorder Point badge)
     fig.add_annotation(
         x=start_x,
         y=y_upper_target * 0.94,
@@ -1325,6 +1317,65 @@ def build_combined_monte_carlo_reorder_chart(
     timeline_bullets.append(f"Reorder Level: {rop:,} units — Reorder Date: ~{reorder_date_str}")
 
     return fig, timeline_bullets
+
+
+def _tier_color_67_34_0(pct_value: float) -> str:
+    """Green: 100% to 67%, Yellow: 66% to 34%, Red: 33% to 0%."""
+    if pct_value >= 67.0:
+        return "#198754"
+    if pct_value >= 34.0:
+        return "#ffc107"
+    return "#dc3545"
+
+
+def make_ring_gauge(pct_value: float, title: str, color: str | None = None) -> go.Figure:
+    val = max(0.0, min(100.0, float(pct_value)))
+    active_color = color if color is not None else _tier_color_67_34_0(val)
+    fig = go.Figure(
+        data=[
+            go.Pie(
+                values=[val, 100.0 - val],
+                hole=0.72,
+                sort=False,
+                direction="clockwise",
+                marker=dict(colors=[active_color, "#ffffff"], line=dict(color="#111111", width=1)),
+                textinfo="none",
+                hovertemplate="%{label}: %{value:.1f}%<extra></extra>",
+            )
+        ]
+    )
+    fig.add_annotation(
+        text=f"<b>{val:.1f}%</b>",
+        x=0.5,
+        y=0.5,
+        font=dict(size=18, color="#111111"),
+        showarrow=False,
+    )
+    fig.update_layout(
+        title=dict(text=title, x=0.5, font=dict(size=13, color="#111111")),
+        showlegend=False,
+        margin=dict(t=42, b=8, l=8, r=8),
+        height=180,
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#ffffff",
+    )
+    return fig
+
+
+def style_chart_theme(fig: go.Figure, height: int = 360, top_margin: int = 78, title_y: float = 0.95) -> go.Figure:
+    safe_y = max(-2.0, min(3.0, float(title_y)))
+    fig.update_layout(
+        height=height,
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#ffffff",
+        font=dict(color="#111111"),
+        title=dict(x=0.0, y=safe_y, yanchor="top", pad=dict(b=12), font=dict(color="#111111")),
+        legend=dict(font=dict(color="#111111")),
+        xaxis=dict(gridcolor="#e5e5e5", zerolinecolor="#111111", tickfont=dict(color="#111111"), title_font=dict(color="#111111")),
+        yaxis=dict(gridcolor="#e5e5e5", zerolinecolor="#111111", tickfont=dict(color="#111111"), title_font=dict(color="#111111")),
+        margin=dict(t=max(68, int(top_margin)), b=36, l=24, r=24),
+    )
+    return fig
 
 
 st.markdown(
@@ -1926,7 +1977,6 @@ with tab3:
 
     starting_inv = int(round(effective_order_units + safety_stock))
 
-    # Compute Start Stock Date & Estimated Reorder Date (Month & Day) across the selected window
     if selected_pred_start:
         start_period = pd.Period(selected_pred_start, freq="M")
     else:
