@@ -354,6 +354,10 @@ PATIENT_TYPE_OPTIONS = [
     "Outpatient",
 ]
 
+DATE_LABEL_COLOR = "#008080"
+MINT_LINE_COLOR = "#7AE2CF"
+TEAL_ACCENT_COLOR = "#008080"
+
 
 def _clean_text_series(series: pd.Series, fallback: str = "UNSPECIFIED") -> pd.Series:
     cleaned = series.fillna(fallback).astype(str).str.strip()
@@ -1163,8 +1167,8 @@ def render_monte_carlo_summary_table(
             <tbody>
                 <tr>
                     <td>
-                        <span class="sum-main">{window_short_label}</span>
-                        <span class="sum-sub">{window_range_label}</span>
+                        <span class="sum-main" style="color:{DATE_LABEL_COLOR};">{window_short_label}</span>
+                        <span class="sum-sub" style="color:{DATE_LABEL_COLOR};">{window_range_label}</span>
                     </td>
                     <td>
                         <span class="sum-main">{chosen_code} — {med_name}</span>
@@ -1200,11 +1204,11 @@ def render_monte_carlo_summary_table(
                     </td>
                     <td>
                         <span class="sum-main">When stock drops to {rop:,} units</span>
-                        <span class="sum-sub">(~{reorder_date_str})</span>
+                        <span class="sum-sub" style="color:{DATE_LABEL_COLOR}; font-weight:600;">(~{reorder_date_str})</span>
                     </td>
                     <td>
                         <span class="sum-main">{starting_inv:,} units</span>
-                        <span class="sum-sub">({start_stock_date_str})</span>
+                        <span class="sum-sub" style="color:{DATE_LABEL_COLOR}; font-weight:600;">({start_stock_date_str})</span>
                     </td>
                 </tr>
             </tbody>
@@ -1227,10 +1231,7 @@ def build_combined_monte_carlo_reorder_chart(
     start_stock_date_str: str,
     reorder_date_str: str,
 ) -> tuple[go.Figure, list[str]]:
-    """Build unified chart with Mint (#7AE2CF) stock line, left-side ROP callout, and full legend."""
-    mint_color = "#7AE2CF"
-    mint_text_color = "#0b5c50"
-
+    """Build unified chart with Mint (#7AE2CF) stock line, Teal (#008080) date labels, left-side ROP callout, and full legend."""
     months_idx = np.arange(1, eff_months + 1)
     month_short_labels = [
         (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
@@ -1290,17 +1291,22 @@ def build_combined_monte_carlo_reorder_chart(
         name=f"Starting Stock ({starting_inv:,} units) · {start_stock_date_str}",
     )
 
+    traj_html_labels = [
+        f"<span style='color:{DATE_LABEL_COLOR}; font-weight:700;'>{lbl}</span>: Stock ~{int(round(val)):,} units"
+        for lbl, val in zip(month_short_labels, rem_stock_by_month)
+    ]
+
     fig.add_trace(
         go.Scatter(
             x=traj_x,
             y=traj_y,
             mode="lines+markers+text",
             name="Monthly Stock Trajectory",
-            line=dict(color=mint_color, width=3),
-            marker=dict(color=mint_color, size=9, line=dict(color="#0f5132", width=1)),
-            text=[f"{lbl}: Stock ~{int(round(val)):,} units" for lbl, val in zip(month_short_labels, rem_stock_by_month)],
+            line=dict(color=MINT_LINE_COLOR, width=3),
+            marker=dict(color=MINT_LINE_COLOR, size=9, line=dict(color=TEAL_ACCENT_COLOR, width=1.2)),
+            text=traj_html_labels,
             textposition="top center",
-            textfont=dict(size=10, color=mint_text_color, family="Arial"),
+            textfont=dict(size=10, color=DATE_LABEL_COLOR, family="Arial"),
             hovertemplate="%{text}<extra></extra>",
         )
     )
@@ -1312,14 +1318,14 @@ def build_combined_monte_carlo_reorder_chart(
             mode="markers",
             name=f"Reorder Date: ~{reorder_date_str} (Triggered when stock drops to {rop:,} units)",
             marker=dict(color="#dc3545", size=12, symbol="circle"),
-            hovertemplate=f"Reorder Date: ~{reorder_date_str}<br>Triggered when stock drops to {rop:,} units<extra></extra>",
+            hovertemplate=f"Reorder Date: ~<span style='color:{DATE_LABEL_COLOR};'>{reorder_date_str}</span><br>Triggered when stock drops to {rop:,} units<extra></extra>",
         )
     )
 
     fig.add_annotation(
         x=start_x,
         y=y_upper_target * 0.94,
-        text=f"<b>Starting Stock ({starting_inv:,} units) · {start_stock_date_str}</b>",
+        text=f"<b>Starting Stock ({starting_inv:,} units) · <span style='color:{DATE_LABEL_COLOR};'>{start_stock_date_str}</span></b>",
         showarrow=False,
         bgcolor="#ffe58f",
         bordercolor="#d4b106",
@@ -1347,7 +1353,7 @@ def build_combined_monte_carlo_reorder_chart(
         font=dict(size=10, color="#ffffff"),
         text=(
             f"<b>ESTIMATED REORDER POINT:</b><br>"
-            f"<b>~{reorder_date_str}</b><br>"
+            f"<span style='background-color:#ffffff; color:{DATE_LABEL_COLOR}; font-weight:800; padding:1px 4px; border-radius:3px;'>~{reorder_date_str}</span><br>"
             f"Triggered when stock drops to {rop:,} units<br>"
             f"▲ REORDER TRIGGERED"
         ),
@@ -1356,7 +1362,7 @@ def build_combined_monte_carlo_reorder_chart(
     fig.update_layout(
         title=dict(
             text=(
-                f"Simulated {window_label} Demand Distribution &amp; Monthly Reorder Points<br>"
+                f"Simulated <span style='color:{DATE_LABEL_COLOR};'>{window_label}</span> Demand Distribution &amp; Monthly Reorder Points<br>"
                 f"<span style='font-size:12px; color:#52606d;'>Scenario Analysis: Demand Surge, Supply Delay, Stock Loss &amp; Budget Constraints "
                 f"({chosen_code} — {med_name} · {selected_pt_type})</span>"
             ),
@@ -1366,7 +1372,7 @@ def build_combined_monte_carlo_reorder_chart(
             font=dict(size=16, color="#111111"),
         ),
         xaxis=dict(
-            title=f"Simulated {window_label} Demand (Units)",
+            title=f"Simulated <span style='color:{DATE_LABEL_COLOR};'>{window_label}</span> Demand (Units)",
             range=[x_left_limit, x_right_limit],
             gridcolor="#e5e5e5",
             zerolinecolor="#111111",
@@ -1399,17 +1405,17 @@ def build_combined_monte_carlo_reorder_chart(
     )
 
     timeline_bullets = [
-        f"<span style='color:#d4a017; font-weight:700;'>■</span> Starting Stock ({starting_inv:,} units) · {start_stock_date_str}"
+        f"<span style='color:#d4a017; font-weight:700;'>■</span> Starting Stock ({starting_inv:,} units) · <span style='color:{DATE_LABEL_COLOR}; font-weight:700;'>{start_stock_date_str}</span>"
     ]
     for lbl, val in zip(month_short_labels, rem_stock_by_month):
         timeline_bullets.append(
-            f"<span style='color:{mint_text_color}; font-weight:700;'>●</span> {lbl}: Stock ~{int(round(val)):,} units"
+            f"<span style='color:{TEAL_ACCENT_COLOR}; font-weight:700;'>●</span> <span style='color:{DATE_LABEL_COLOR}; font-weight:700;'>{lbl}</span>: Stock ~{int(round(val)):,} units"
         )
     timeline_bullets.append(
-        f"<span style='color:#dc3545; font-weight:700;'>▲</span> ~{reorder_date_str}: Reorder Triggered at {rop:,} units"
+        f"<span style='color:#dc3545; font-weight:700;'>▲</span> ~<span style='color:{DATE_LABEL_COLOR}; font-weight:700;'>{reorder_date_str}</span>: Reorder Triggered at {rop:,} units"
     )
     timeline_bullets.append(
-        f"<span style='color:#dc3545; font-weight:700;'>●</span> Reorder Level: {rop:,} units — Reorder Date: ~{reorder_date_str}"
+        f"<span style='color:#dc3545; font-weight:700;'>●</span> Reorder Level: {rop:,} units — Reorder Date: ~<span style='color:{DATE_LABEL_COLOR}; font-weight:700;'>{reorder_date_str}</span>"
     )
 
     return fig, timeline_bullets
@@ -1467,8 +1473,18 @@ def style_chart_theme(fig: go.Figure, height: int = 360, top_margin: int = 78, t
         font=dict(color="#111111"),
         title=dict(x=0.0, y=safe_y, yanchor="top", pad=dict(b=12), font=dict(color="#111111")),
         legend=dict(font=dict(color="#111111")),
-        xaxis=dict(gridcolor="#e5e5e5", zerolinecolor="#111111", tickfont=dict(color="#111111"), title_font=dict(color="#111111")),
-        yaxis=dict(gridcolor="#e5e5e5", zerolinecolor="#111111", tickfont=dict(color="#111111"), title_font=dict(color="#111111")),
+        xaxis=dict(
+            gridcolor="#e5e5e5",
+            zerolinecolor="#111111",
+            tickfont=dict(color=DATE_LABEL_COLOR),
+            title_font=dict(color="#111111"),
+        ),
+        yaxis=dict(
+            gridcolor="#e5e5e5",
+            zerolinecolor="#111111",
+            tickfont=dict(color="#111111"),
+            title_font=dict(color="#111111"),
+        ),
         margin=dict(t=max(68, int(top_margin)), b=36, l=24, r=24),
     )
     return fig
@@ -1723,7 +1739,7 @@ tab1, tab2, tab3 = st.tabs(
 
 with tab1:
     st.subheader(
-        f"Top {top_n_per_form} Consumed Medicines ({patient_tag} · {form_tag}) · Consumed ({selected_hist_month})"
+        f"Top {top_n_per_form} Consumed Medicines ({patient_tag} · {form_tag}) · Consumed (<span style='color:{DATE_LABEL_COLOR};'>{selected_hist_month}</span>)"
     )
 
     top_hist = get_top_by_dosage_form(
@@ -1756,7 +1772,7 @@ with tab1:
                 x="Total_Units",
                 y="Dosage_Form",
                 orientation="h",
-                title=f"Inpatient Consumed per Dosage Form ({selected_hist_month})",
+                title=f"Inpatient Consumed per Dosage Form (<span style='color:{DATE_LABEL_COLOR};'>{selected_hist_month}</span>)",
                 labels={"Total_Units": "Units Consumed", "Dosage_Form": "Dosage Form"},
                 color_discrete_sequence=["#198754"],
             )
@@ -1775,7 +1791,7 @@ with tab1:
                 x="Total_Units",
                 y="Dosage_Form",
                 orientation="h",
-                title=f"Outpatient Consumed per Dosage Form ({selected_hist_month})",
+                title=f"Outpatient Consumed per Dosage Form (<span style='color:{DATE_LABEL_COLOR};'>{selected_hist_month}</span>)",
                 labels={"Total_Units": "Units Consumed", "Dosage_Form": "Dosage Form"},
                 color_discrete_sequence=["#ffc107"],
             )
@@ -1792,7 +1808,7 @@ with tab2:
         st.info(f"No future months available after {cutoff_period}.")
     else:
         st.subheader(
-            f"Model Comparison of Predicted Medicines · {patient_tag} · {form_tag} ({pred_range_label})"
+            f"Model Comparison of Predicted Medicines · {patient_tag} · {form_tag} (<span style='color:{DATE_LABEL_COLOR};'>{pred_range_label}</span>)"
         )
         model_comp_df = build_model_comparison_for_range(
             forecast_dict,
@@ -1812,7 +1828,7 @@ with tab2:
 
         st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
         st.subheader(
-            f"Predicted Top {top_n_per_form} Medicines to Consume · {patient_tag} · {form_tag} ({pred_range_label})"
+            f"Predicted Top {top_n_per_form} Medicines to Consume · {patient_tag} · {form_tag} (<span style='color:{DATE_LABEL_COLOR};'>{pred_range_label}</span>)"
         )
         top_pred = predict_top_by_dosage_form_range(
             forecast_dict,
@@ -1847,7 +1863,7 @@ with tab2:
                     x="Predicted_Units",
                     y="Dosage_Form",
                     orientation="h",
-                    title=f"Inpatient Predicted per Dosage Form ({pred_range_label})",
+                    title=f"Inpatient Predicted per Dosage Form (<span style='color:{DATE_LABEL_COLOR};'>{pred_range_label}</span>)",
                     labels={"Predicted_Units": "Predicted Units", "Dosage_Form": "Dosage Form"},
                     color_discrete_sequence=["#198754"],
                 )
@@ -1866,7 +1882,7 @@ with tab2:
                     x="Predicted_Units",
                     y="Dosage_Form",
                     orientation="h",
-                    title=f"Outpatient Predicted per Dosage Form ({pred_range_label})",
+                    title=f"Outpatient Predicted per Dosage Form (<span style='color:{DATE_LABEL_COLOR};'>{pred_range_label}</span>)",
                     labels={"Predicted_Units": "Predicted Units", "Dosage_Form": "Dosage Form"},
                     color_discrete_sequence=["#ffc107"],
                 )
@@ -2153,9 +2169,9 @@ with tab3:
         st.markdown(
             f"""
             <div class="dash-card">
-                <div class="dash-card-title">Surge-Aware Need ({pred_range_label})</div>
+                <div class="dash-card-title">Surge-Aware Need (<span style="color:{DATE_LABEL_COLOR};">{pred_range_label}</span>)</div>
                 <div class="dash-card-value">{pred_need_text}</div>
-                <div class="dash-card-sub">Adj. {window_label} Demand: {window_demand:,.0f} units</div>
+                <div class="dash-card-sub">Adj. <span style="color:{DATE_LABEL_COLOR}; font-weight:600;">{window_label}</span> Demand: {window_demand:,.0f} units</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -2177,7 +2193,7 @@ with tab3:
     )
 
     st.markdown('<hr class="bold-divider">', unsafe_allow_html=True)
-    st.subheader(f"{window_label} Stock Risk Summary, Priority Reserve & Inflation-Adjusted Budget")
+    st.subheader(f"<span style='color:{DATE_LABEL_COLOR};'>{window_label}</span> Stock Risk Summary, Priority Reserve & Inflation-Adjusted Budget")
 
     b1, b2, b3, b4 = st.columns(4)
     with b1:
@@ -2197,7 +2213,7 @@ with tab3:
             <div class="dash-card">
                 <div class="dash-card-title">Reorder Level (ROP)</div>
                 <div class="dash-card-value">{rop:,} units</div>
-                <div class="dash-card-sub">Est. Reorder Date: ~{reorder_date_str}</div>
+                <div class="dash-card-sub">Est. Reorder Date: ~<span style="color:{DATE_LABEL_COLOR}; font-weight:700;">{reorder_date_str}</span></div>
             </div>
             """,
             unsafe_allow_html=True,
