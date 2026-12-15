@@ -276,9 +276,12 @@ st.markdown(
             line-height: 1.25;
         }
         .date-teal {
-            color: #70FFD2;
-            font-weight: 800;
-            -webkit-text-stroke: 0.45px #20655F;
+            color: #14534E;
+            background-color: #E6F7F4;
+            font-weight: 700;
+            padding: 1px 5px;
+            border-radius: 4px;
+            border: 1px solid #B7E4DC;
         }
     </style>
     """,
@@ -366,9 +369,11 @@ PATIENT_TYPE_OPTIONS = [
     "Outpatient",
 ]
 
-DATE_LABEL_COLOR = "#70FFD2"
-MINT_LINE_COLOR = "#70FFD2"
-TEAL_DARK_STROKE = "#20655F"
+# Comfortable high-contrast teal palette for white surfaces
+DATE_LABEL_COLOR = "#14534E"
+MINT_LINE_COLOR = "#20655F"
+TEAL_DARK_STROKE = "#0f5132"
+DATE_BADGE_BG = "#E6F7F4"
 
 
 def _date_text(text: str) -> str:
@@ -1184,7 +1189,7 @@ def render_monte_carlo_summary_table(
                 <tr>
                     <td>
                         <span class="sum-main">{_date_text(window_short_label)}</span>
-                        <span class="sum-sub" style="margin-top:2px;">{_date_text(window_range_label)}</span>
+                        <span class="sum-sub" style="margin-top:3px;">{_date_text(window_range_label)}</span>
                     </td>
                     <td>
                         <span class="sum-main">{chosen_code} — {med_name}</span>
@@ -1220,11 +1225,11 @@ def render_monte_carlo_summary_table(
                     </td>
                     <td>
                         <span class="sum-main">When stock drops to {rop:,} units</span>
-                        <span class="sum-sub" style="margin-top:2px;">{_date_text(f"~{reorder_date_str}")}</span>
+                        <span class="sum-sub" style="margin-top:3px;">{_date_text(f"~{reorder_date_str}")}</span>
                     </td>
                     <td>
                         <span class="sum-main">{starting_inv:,} units</span>
-                        <span class="sum-sub" style="margin-top:2px;">{_date_text(start_stock_date_str)}</span>
+                        <span class="sum-sub" style="margin-top:3px;">{_date_text(start_stock_date_str)}</span>
                     </td>
                 </tr>
             </tbody>
@@ -1247,7 +1252,7 @@ def build_combined_monte_carlo_reorder_chart(
     start_stock_date_str: str,
     reorder_date_str: str,
 ) -> tuple[go.Figure, list[str]]:
-    """Build unified chart with #70FFD2 date labels/trajectory, unclipped left ROP callout, and full legend."""
+    """Build unified chart with high-contrast forest-teal (#14534E) date labels, unclipped left ROP callout, and full legend."""
     months_idx = np.arange(1, eff_months + 1)
     month_short_labels = [
         (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
@@ -1319,7 +1324,7 @@ def build_combined_monte_carlo_reorder_chart(
             mode="lines+markers+text",
             name="Monthly Stock Trajectory",
             line=dict(color=MINT_LINE_COLOR, width=3),
-            marker=dict(color=MINT_LINE_COLOR, size=9, line=dict(color=TEAL_DARK_STROKE, width=1.4)),
+            marker=dict(color=DATE_BADGE_BG, size=9, line=dict(color=DATE_LABEL_COLOR, width=1.8)),
             text=traj_date_labels,
             textposition="top center",
             textfont=dict(size=10, color=DATE_LABEL_COLOR, family="Arial"),
@@ -1346,9 +1351,9 @@ def build_combined_monte_carlo_reorder_chart(
             f"<span style='color:{DATE_LABEL_COLOR};'><b>{start_stock_date_str}</b></span>"
         ),
         showarrow=False,
-        bgcolor="#ffe58f",
-        bordercolor="#d4b106",
-        borderwidth=1,
+        bgcolor="#FFF8B6",
+        bordercolor="#FAC55B",
+        borderwidth=1.2,
         font=dict(size=10, color="#111111"),
         xanchor="center",
     )
@@ -1371,7 +1376,7 @@ def build_combined_monte_carlo_reorder_chart(
         font=dict(size=10, color="#ffffff"),
         text=(
             f"<b>ESTIMATED REORDER POINT:</b><br>"
-            f"<span style='color:{DATE_LABEL_COLOR};'><b>~{reorder_date_str}</b></span><br>"
+            f"<span style='color:#FFF8B6;'><b>~{reorder_date_str}</b></span><br>"
             f"Stock drops to {rop:,} units<br>"
             f"▲ REORDER TRIGGERED"
         ),
@@ -1427,7 +1432,7 @@ def build_combined_monte_carlo_reorder_chart(
     ]
     for lbl, val in zip(month_short_labels, rem_stock_by_month):
         timeline_bullets.append(
-            f"<span style='color:{TEAL_DARK_STROKE}; font-weight:700;'>●</span> {_date_text(lbl)}<span style='font-weight:600;'>: Stock ~{int(round(val)):,} units</span>"
+            f"<span style='color:{DATE_LABEL_COLOR}; font-weight:700;'>●</span> {_date_text(lbl)}<span style='font-weight:600;'>: Stock ~{int(round(val)):,} units</span>"
         )
     timeline_bullets.append(
         f"<span style='color:#dc3545; font-weight:700;'>▲</span> {_date_text(f'~{reorder_date_str}')}<span style='font-weight:600;'>: Reorder Triggered at {rop:,} units</span>"
