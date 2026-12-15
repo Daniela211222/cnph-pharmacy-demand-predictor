@@ -215,7 +215,7 @@ st.markdown(
             white-space: nowrap;
         }
 
-        /* Summary Results Table (Pic 4 style) */
+        /* Summary Results Table */
         .summary-badge {
             display: inline-block;
             background-color: #e9f7ef;
@@ -1057,7 +1057,7 @@ def render_monte_carlo_summary_table(
     start_stock_date_str: str,
     starting_inv: int,
 ) -> str:
-    """Render clean Pic-4 style summary table for Monte Carlo & Forecast results."""
+    """Render clean summary table for Monte Carlo & Forecast results."""
     return f"""
     <div class="summary-badge">Camarines Norte Provincial Hospital (CNPH) Pharmacy Consumption &amp; Demand Predictor</div>
     <div class="summary-table-wrap">
@@ -1130,143 +1130,201 @@ def render_monte_carlo_summary_table(
     """
 
 
-def build_model_comparison_for_range(
-    forecast_dict: dict,
-    start_month_str: str,
-    end_month_str: str,
-    dosage_form_filter: str = "All Dosage Forms (Grouped)",
-    patient_filter: str = "All Patients",
-    top_n: int = 10,
-) -> pd.DataFrame:
-    rows = []
-    for code, info in forecast_dict.items():
-        if dosage_form_filter != "All Dosage Forms (Grouped)" and info["Dosage_Form"] != dosage_form_filter:
-            continue
-        if not _matches_patient_filter(info["Default_Patient_Type"], patient_filter):
-            continue
-        fc_sub = info["Forecast"][
-            (info["Forecast"]["Month_Str"] >= start_month_str)
-            & (info["Forecast"]["Month_Str"] <= end_month_str)
-        ]
-        if not fc_sub.empty:
-            pred_val = float(fc_sub["Predicted_Consumption"].sum())
-            if pred_val <= 0:
-                continue
-            ma_acc = round(max(0.0, min(100.0, 100.0 - info["MA_MAPE"])), 1)
-            es_acc = round(max(0.0, min(100.0, 100.0 - info["ES_MAPE"])), 1)
-            arima_acc = round(max(0.0, min(100.0, 100.0 - info["ARIMA_MAPE"])), 1)
-            rows.append(
-                {
-                    "Item Code": code,
-                    "Medicine_Name": info["Medicine_Name"],
-                    "Dosage_Form": info["Dosage_Form"],
-                    "Patient_Type": info["Default_Patient_Type"],
-                    "_sort_consumption": round(pred_val, 1),
-                    "MA MAPE (%)": info["MA_MAPE"],
-                    "MA Accuracy (%)": _acc_bar_html(ma_acc, "acc-bar-fill-ma"),
-                    "ES MAPE (%)": info["ES_MAPE"],
-                    "ES Accuracy (%)": _acc_bar_html(es_acc, "acc-bar-fill-es"),
-                    "ARIMA MAPE (%)": info["ARIMA_MAPE"],
-                    "ARIMA Accuracy (%)": _acc_bar_html(arima_acc, "acc-bar-fill-arima"),
-                    "Best_Model": info["Best_Model"],
-                }
-            )
+def build_combined_monte_carlo_reorder_chart(
+    total_sim_demand: np.ndarray,
+    window_label: str,
+    chosen_code: str,
+    med_name: str,
+    selected_pt_type: str,
+    start_period: pd.Period,
+    eff_months: int,
+    monthly_mean: float,
+    starting_inv: int,
+    rop: int,
+    start_stock_date_str: str,
+    reorder_date_str: str,
+) -> tuple[go.Figure, list[str]]:
+    """Build unified Pic-2 style chart: Demand Histogram + Monthly Stock Line + Reorder Point Callout + Status List."""
+    months_idx = np.arange(1, eff_months + 1)
+    month_short_labels = [
+        (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
+        for i in months_idx
+    ]
+    cum_demand_by_month = np.cumsum(np.full(eff_months, monthly_mean))
+    rem_stock_by_month = np.maximum(0.0, starting_inv - cum_demand_by_month)
 
-    df_comp = pd.DataFrame(rows)
-    if df_comp.empty:
-        return df_comp
+    demand_min = float(np.min(total_sim_demand)) if len(total_sim_demand) > 0 else 0.0
+    demand_max = float(np.max(total_sim_demand)) if len(total_sim_demand) > 0 else 100.0
+    x_right_limit = max(demand_max * 1.05, float(starting_inv) * 1.15, float(rop) * 1.15, 100.0)
 
-    if dosage_form_filter == "All Dosage Forms (Grouped)":
-        df_comp = (
-            df_comp.sort_values(["Dosage_Form", "_sort_consumption"], ascending=[True, False])
-            .groupby("Dosage_Form", as_index=False, group_keys=False)
-            .head(top_n)
-            .copy()
+    # Map each forecast month's remaining stock onto the horizontal axis so the trajectory line
+    # sweeps smoothly across the chart from Start Stock toward the Reorder Level
+    if eff_months == 1:
+        traj_x = [min(x_right_limit * 0.92, float(rop) + (float(starting_inv) - float(rop)) * 0.5)]
+    else:
+        x_start_pt = min(x_right_limit * 0.92, max(float(rop) * 1.05, demand_max * 0.65))
+        x_end_pt = min(x_right_limit * 0.96, float(rop) * 0.98)
+        traj_x = np.linspace(x_start_pt, x_end_pt, eff_months).tolist()
+
+    # Estimate counts/levels for hover and timeline notes
+    hist_counts, hist_edges = np.histogram(total_sim_demand, bins=45)
+    max_hist_y = max(int(np.max(hist_counts)) if len(hist_counts) > 0 else 100, 100)
+
+    # Scale remaining stock into chart y-space if needed while showing exact unit values in text/hover
+    top_stock_ref = max(float(starting_inv), float(rop), 1.0)
+    y_upper_target = max_hist_y * 1.08
+    stock_to_y = y_upper_target / top_stock_ref
+    traj_y = [max(max_hist_y * 0.12, s * stock_to_y) for s in rem_stock_by_month]
+
+    rop_y = max(max_hist_y * 0.12, float(rop) * stock_to_y)
+    rop_x = min(x_right_limit * 0.96, float(rop))
+    start_x = min(x_right_limit * 0.98, float(starting_inv))
+
+    fig = go.Figure()
+
+    fig.add_trace(
+        go.Histogram(
+            x=total_sim_demand,
+            nbinsx=45,
+            name="Scenario Frequency",
+            marker_color="#198754",
+            opacity=0.92,
         )
-        df_comp["Rank"] = df_comp.groupby("Dosage_Form").cumcount() + 1
-        cols = [
-            "Dosage_Form",
-            "Rank",
-            "Item Code",
-            "Medicine_Name",
-            "Patient_Type",
-            "MA MAPE (%)",
-            "MA Accuracy (%)",
-            "ES MAPE (%)",
-            "ES Accuracy (%)",
-            "ARIMA MAPE (%)",
-            "ARIMA Accuracy (%)",
-            "Best_Model",
-        ]
-        return df_comp[cols].reset_index(drop=True)
-
-    df_comp = (
-        df_comp.sort_values("_sort_consumption", ascending=False)
-        .head(top_n)
-        .drop(columns=["_sort_consumption"])
-        .reset_index(drop=True)
     )
-    df_comp.insert(0, "Rank", df_comp.index + 1)
-    return df_comp
 
-
-def _tier_color_67_34_0(pct_value: float) -> str:
-    """Green: 100% to 67%, Yellow: 66% to 34%, Red: 33% to 0%."""
-    if pct_value >= 67.0:
-        return "#198754"
-    if pct_value >= 34.0:
-        return "#ffc107"
-    return "#dc3545"
-
-
-def make_ring_gauge(pct_value: float, title: str, color: str | None = None) -> go.Figure:
-    val = max(0.0, min(100.0, float(pct_value)))
-    active_color = color if color is not None else _tier_color_67_34_0(val)
-    fig = go.Figure(
-        data=[
-            go.Pie(
-                values=[val, 100.0 - val],
-                hole=0.72,
-                sort=False,
-                direction="clockwise",
-                marker=dict(colors=[active_color, "#ffffff"], line=dict(color="#111111", width=1)),
-                textinfo="none",
-                hovertemplate="%{label}: %{value:.1f}%<extra></extra>",
-            )
-        ]
+    # Vertical dashed lines for Reorder Level and Starting Stock
+    fig.add_vline(
+        x=rop_x,
+        line_dash="dot",
+        line_color="#dc3545",
+        line_width=2,
+        name=f"Reorder Level ({rop:,} units)",
     )
+    fig.add_vline(
+        x=start_x,
+        line_dash="dash",
+        line_color="#ffc107",
+        line_width=3,
+        name=f"Starting Stock ({starting_inv:,} units) · {start_stock_date_str}",
+    )
+
+    # Descending monthly stock trajectory line
+    fig.add_trace(
+        go.Scatter(
+            x=traj_x,
+            y=traj_y,
+            mode="lines+markers+text",
+            name="Monthly Stock Trajectory",
+            line=dict(color="#1d6fd6", width=2.5),
+            marker=dict(color="#1d6fd6", size=8),
+            text=[f"{lbl}: Stock ~{int(round(val)):,} units" for lbl, val in zip(month_short_labels, rem_stock_by_month)],
+            textposition="top center",
+            textfont=dict(size=10, color="#1d6fd6", family="Arial"),
+            hovertemplate="%{text}<extra></extra>",
+        )
+    )
+
+    # Reorder trigger point marker
+    fig.add_trace(
+        go.Scatter(
+            x=[rop_x],
+            y=[rop_y],
+            mode="markers",
+            name=f"Reorder Date: ~{reorder_date_str} (Triggered when stock drops to {rop:,} units)",
+            marker=dict(color="#dc3545", size=12, symbol="circle"),
+            hovertemplate=f"Reorder Date: ~{reorder_date_str}<br>Triggered when stock drops to {rop:,} units<extra></extra>",
+        )
+    )
+
+    # Badge annotations (Starting Stock badge & Red Estimated Reorder Point badge)
     fig.add_annotation(
-        text=f"<b>{val:.1f}%</b>",
-        x=0.5,
-        y=0.5,
-        font=dict(size=18, color="#111111"),
+        x=start_x,
+        y=y_upper_target * 0.94,
+        text=f"<b>Starting Stock ({starting_inv:,} units) · {start_stock_date_str}</b>",
         showarrow=False,
+        bgcolor="#ffe58f",
+        bordercolor="#d4b106",
+        borderwidth=1,
+        font=dict(size=10, color="#111111"),
+        xanchor="center",
     )
+
+    fig.add_annotation(
+        x=rop_x,
+        y=rop_y,
+        xshift=95,
+        yshift=-14,
+        align="left",
+        showarrow=True,
+        arrowhead=2,
+        arrowsize=1,
+        arrowwidth=1.5,
+        arrowcolor="#dc3545",
+        bgcolor="#e03131",
+        bordercolor="#c92a2a",
+        borderwidth=1,
+        font=dict(size=10, color="#ffffff"),
+        text=(
+            f"<b>ESTIMATED REORDER POINT:</b><br>"
+            f"<b>~{reorder_date_str}</b><br>"
+            f"Triggered when stock drops to {rop:,} units<br>"
+            f"▲ REORDER TRIGGERED"
+        ),
+    )
+
     fig.update_layout(
-        title=dict(text=title, x=0.5, font=dict(size=13, color="#111111")),
-        showlegend=False,
-        margin=dict(t=42, b=8, l=8, r=8),
-        height=180,
+        title=dict(
+            text=(
+                f"Simulated {window_label} Demand Distribution &amp; Monthly Reorder Points<br>"
+                f"<span style='font-size:12px; color:#52606d;'>Scenario Analysis: Demand Surge, Supply Delay, Stock Loss &amp; Budget Constraints "
+                f"({chosen_code} — {med_name} · {selected_pt_type})</span>"
+            ),
+            x=0.0,
+            y=0.96,
+            yanchor="top",
+            font=dict(size=16, color="#111111"),
+        ),
+        xaxis=dict(
+            title=f"Simulated {window_label} Demand (Units)",
+            range=[max(0.0, demand_min * 0.9), x_right_limit],
+            gridcolor="#e5e5e5",
+            zerolinecolor="#111111",
+            tickfont=dict(color="#111111"),
+            title_font=dict(color="#111111"),
+        ),
+        yaxis=dict(
+            title="Number of Scenarios",
+            range=[0, y_upper_target * 1.06],
+            gridcolor="#e5e5e5",
+            zerolinecolor="#111111",
+            tickfont=dict(color="#111111"),
+            title_font=dict(color="#111111"),
+        ),
+        legend=dict(
+            orientation="v",
+            yanchor="top",
+            y=0.88,
+            xanchor="left",
+            x=1.01,
+            bgcolor="#ffffff",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=10, color="#111111"),
+        ),
         paper_bgcolor="#ffffff",
         plot_bgcolor="#ffffff",
+        height=440,
+        margin=dict(t=95, b=55, l=48, r=240),
     )
-    return fig
 
+    timeline_bullets = [
+        f"{lbl}: Stock ~{int(round(val)):,} units"
+        for lbl, val in zip(month_short_labels, rem_stock_by_month)
+    ]
+    timeline_bullets.append(f"~{reorder_date_str}: Reorder Triggered at {rop:,} units")
+    timeline_bullets.append(f"Reorder Level: {rop:,} units — Reorder Date: ~{reorder_date_str}")
 
-def style_chart_theme(fig: go.Figure, height: int = 360, top_margin: int = 78, title_y: float = 0.95) -> go.Figure:
-    safe_y = max(-2.0, min(3.0, float(title_y)))
-    fig.update_layout(
-        height=height,
-        paper_bgcolor="#ffffff",
-        plot_bgcolor="#ffffff",
-        font=dict(color="#111111"),
-        title=dict(x=0.0, y=safe_y, yanchor="top", pad=dict(b=12), font=dict(color="#111111")),
-        legend=dict(font=dict(color="#111111")),
-        xaxis=dict(gridcolor="#e5e5e5", zerolinecolor="#111111", tickfont=dict(color="#111111"), title_font=dict(color="#111111")),
-        yaxis=dict(gridcolor="#e5e5e5", zerolinecolor="#111111", tickfont=dict(color="#111111"), title_font=dict(color="#111111")),
-        margin=dict(t=max(68, int(top_margin)), b=36, l=24, r=24),
-    )
-    return fig
+    return fig, timeline_bullets
 
 
 st.markdown(
@@ -2051,7 +2109,6 @@ with tab3:
         f"Estimated unused/expired stock over {shelf_life_months}-month shelf-life window: ~{projected_expired_units:,} units. · Start Stock: {starting_inv:,} units ({start_stock_date_str}) · Est. Reorder Timing: ~{reorder_date_str} (ROP: {rop:,} units). (Color scale: Green 100%–67%, Yellow 66%–34%, Red 33%–0%)"
     )
 
-    # Pic 2 & Pic 4: Clean Summary Table
     st.markdown(
         render_monte_carlo_summary_table(
             window_short_label=window_short_label,
@@ -2076,94 +2133,32 @@ with tab3:
         unsafe_allow_html=True,
     )
 
-    # Pic 3: Month-by-Month Projected Trajectory + Reorder & Start Stock Markers + Monte Carlo Histogram
-    months_idx = np.arange(1, eff_months + 1)
-    month_dates_list = [
-        (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
-        for i in months_idx
-    ]
-    cum_demand_by_month = np.cumsum(np.full(eff_months, monthly_mean))
-    rem_stock_by_month = np.maximum(0.0, starting_inv - cum_demand_by_month)
-
-    fig_sched = go.Figure()
-    fig_sched.add_trace(
-        go.Bar(
-            x=month_dates_list,
-            y=np.round(cum_demand_by_month, 0),
-            name=f"Cumulative Projected Demand ({eff_months}M)",
-            marker_color="#198754",
+    fig_mc, timeline_bullets = build_combined_monte_carlo_reorder_chart(
+        total_sim_demand=total_sim_demand,
+        window_label=window_label,
+        chosen_code=chosen_code,
+        med_name=info["Medicine_Name"],
+        selected_pt_type=selected_pt_type,
+        start_period=start_period,
+        eff_months=eff_months,
+        monthly_mean=monthly_mean,
+        starting_inv=starting_inv,
+        rop=rop,
+        start_stock_date_str=start_stock_date_str,
+        reorder_date_str=reorder_date_str,
+    )
+    chart_col, status_col = st.columns([4.2, 1.3])
+    with chart_col:
+        st.plotly_chart(
+            fig_mc,
+            width="stretch",
+            key="chart_mc_combined_reorder",
         )
-    )
-    fig_sched.add_trace(
-        go.Scatter(
-            x=month_dates_list,
-            y=np.round(rem_stock_by_month, 0),
-            name="Remaining Projected Stock",
-            mode="lines+markers",
-            line=dict(color="#0d6efd", width=3),
+    with status_col:
+        st.markdown(
+            "<div style='padding-top:70px; font-size:0.8rem; color:#111111; line-height:1.55;'>"
+            "<div style='font-weight:700; margin-bottom:6px;'>Stock Timeline Status (Right Side)</div>"
+            + "".join(f"<div>• {item}</div>" for item in timeline_bullets)
+            + "</div>",
+            unsafe_allow_html=True,
         )
-    )
-    fig_sched.add_hline(
-        y=rop,
-        line_dash="dot",
-        line_color="#dc3545",
-        annotation_text=f"Reorder Level ({rop:,} units) · Est. ~{reorder_date_str}",
-        annotation_position="top left",
-        annotation_font_color="#111111",
-    )
-    fig_sched.add_hline(
-        y=starting_inv,
-        line_dash="dash",
-        line_color="#ffc107",
-        line_width=3,
-        annotation_text=f"Starting Stock ({starting_inv:,} units) · {start_stock_date_str}",
-        annotation_position="bottom right",
-        annotation_font_color="#111111",
-    )
-    fig_sched.update_layout(
-        title=f"Month-by-Month Stock & Reorder Schedule ({window_label}) · Start: {start_stock_date_str} | Est. Reorder: ~{reorder_date_str}",
-        xaxis_title="Forecast Month",
-        yaxis_title="Units",
-    )
-    st.plotly_chart(
-        style_chart_theme(fig_sched, height=350, top_margin=84, title_y=0.95),
-        width="stretch",
-        key="chart_month_schedule",
-    )
-
-    fig_mc = go.Figure()
-    fig_mc.add_trace(
-        go.Histogram(
-            x=total_sim_demand,
-            nbinsx=45,
-            name=f"Simulated {window_label} Demand",
-            marker_color="#198754",
-        )
-    )
-    fig_mc.add_vline(
-        x=rop,
-        line_dash="dot",
-        line_color="#dc3545",
-        annotation_text=f"Reorder Level ({rop:,}) · ~{reorder_date_str}",
-        annotation_position="top left",
-        annotation_font_color="#111111",
-    )
-    fig_mc.add_vline(
-        x=starting_inv,
-        line_dash="dash",
-        line_color="#ffc107",
-        line_width=3,
-        annotation_text=f"Starting Stock ({starting_inv:,}) · {start_stock_date_str}",
-        annotation_position="top right",
-        annotation_font_color="#111111",
-    )
-    fig_mc.update_layout(
-        title=f"Simulated {window_label} Demand Distribution (Scenario Analysis: Demand Surge, Supply Delay, Stock Loss & Budget Constraints)",
-        xaxis_title=f"Simulated {window_label} Demand (Units)",
-        yaxis_title="Number of Scenarios",
-    )
-    st.plotly_chart(
-        style_chart_theme(fig_mc, height=375, top_margin=84, title_y=0.95),
-        width="stretch",
-        key="chart_mc_hist",
-    )
