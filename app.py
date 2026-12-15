@@ -871,6 +871,100 @@ def forecast_all_medicines(monthly_df: pd.DataFrame, max_horizon: int = 36) -> d
     return results
 
 
+def _acc_bar_html(pct: float, css_class: str) -> str:
+    val = max(0.0, min(100.0, float(pct)))
+    return (
+        f'<div class="acc-bar-wrap">'
+        f'<div class="acc-bar-track"><div class="{css_class}" style="width:{val:.1f}%;"></div></div>'
+        f'<span class="acc-bar-label">{val:.1f}%</span>'
+        f'</div>'
+    )
+
+
+def build_model_comparison_for_range(
+    forecast_dict: dict,
+    start_month_str: str,
+    end_month_str: str,
+    dosage_form_filter: str = "All Dosage Forms (Grouped)",
+    patient_filter: str = "All Patients",
+    top_n: int = 10,
+) -> pd.DataFrame:
+    """Build per-medicine forecast model comparison table for the selected prediction window."""
+    rows = []
+    for code, info in forecast_dict.items():
+        if dosage_form_filter != "All Dosage Forms (Grouped)" and info["Dosage_Form"] != dosage_form_filter:
+            continue
+        if not _matches_patient_filter(info["Default_Patient_Type"], patient_filter):
+            continue
+        fc_sub = info["Forecast"][
+            (info["Forecast"]["Month_Str"] >= start_month_str)
+            & (info["Forecast"]["Month_Str"] <= end_month_str)
+        ]
+        if fc_sub.empty:
+            continue
+        pred_val = float(fc_sub["Predicted_Consumption"].sum())
+        if pred_val <= 0:
+            continue
+
+        ma_mape = 100.0 if info["MA_MAPE"] > 900 else float(info["MA_MAPE"])
+        es_mape = 100.0 if info["ES_MAPE"] > 900 else float(info["ES_MAPE"])
+        arima_mape = 100.0 if info["ARIMA_MAPE"] > 900 else float(info["ARIMA_MAPE"])
+
+        ma_acc = max(0.0, min(100.0, 100.0 - ma_mape))
+        es_acc = max(0.0, min(100.0, 100.0 - es_mape))
+        arima_acc = max(0.0, min(100.0, 100.0 - arima_mape))
+
+        rows.append(
+            {
+                "Dosage_Form": info["Dosage_Form"],
+                "Item Code": code,
+                "Medicine_Name": info["Medicine_Name"],
+                "Patient_Type": info["Default_Patient_Type"],
+                "Predicted_Consumption": round(pred_val, 1),
+                "Best_Model": info["Best_Model"],
+                "MAPE (%)": info["MAPE"],
+                "MA Accuracy (%)": _acc_bar_html(ma_acc, "acc-bar-fill-ma"),
+                "ES Accuracy (%)": _acc_bar_html(es_acc, "acc-bar-fill-es"),
+                "ARIMA Accuracy (%)": _acc_bar_html(arima_acc, "acc-bar-fill-arima"),
+            }
+        )
+
+    df_comp = pd.DataFrame(rows)
+    if df_comp.empty:
+        return df_comp
+
+    if dosage_form_filter == "All Dosage Forms (Grouped)":
+        df_comp = (
+            df_comp.sort_values(["Dosage_Form", "Predicted_Consumption"], ascending=[True, False])
+            .groupby("Dosage_Form", as_index=False, group_keys=False)
+            .head(top_n)
+            .copy()
+        )
+        df_comp["Rank"] = df_comp.groupby("Dosage_Form").cumcount() + 1
+        cols = [
+            "Dosage_Form",
+            "Rank",
+            "Item Code",
+            "Medicine_Name",
+            "Patient_Type",
+            "Predicted_Consumption",
+            "Best_Model",
+            "MAPE (%)",
+            "MA Accuracy (%)",
+            "ES Accuracy (%)",
+            "ARIMA Accuracy (%)",
+        ]
+        return df_comp[cols].reset_index(drop=True)
+
+    df_comp = (
+        df_comp.sort_values("Predicted_Consumption", ascending=False)
+        .head(top_n)
+        .reset_index(drop=True)
+    )
+    df_comp.insert(0, "Rank", df_comp.index + 1)
+    return df_comp
+
+
 def predict_top_by_dosage_form_range(
     forecast_dict: dict,
     start_month_str: str,
@@ -970,16 +1064,6 @@ def get_predicted_dosage_summary_by_patient(
     return (
         pd.DataFrame([{"Dosage_Form": k, "Predicted_Units": round(v, 1)} for k, v in agg_map.items()])
         .sort_values("Predicted_Units", ascending=True)
-    )
-
-
-def _acc_bar_html(pct: float, css_class: str) -> str:
-    val = max(0.0, min(100.0, float(pct)))
-    return (
-        f'<div class="acc-bar-wrap">'
-        f'<div class="acc-bar-track"><div class="{css_class}" style="width:{val:.1f}%;"></div></div>'
-        f'<span class="acc-bar-label">{val:.1f}%</span>'
-        f'</div>'
     )
 
 
@@ -2183,7 +2267,7 @@ with tab3:
         unsafe_allow_html=True,
     )
 
-    fig_mc, timeline_bullets = build_combined_monte_carlo_reorder_chart(
+    fig_mc, _ = build_combined_monte_carlo_reorder_chart(
         total_sim_demand=total_sim_demand,
         window_label=window_label,
         chosen_code=chosen_code,
@@ -2197,18 +2281,8 @@ with tab3:
         start_stock_date_str=start_stock_date_str,
         reorder_date_str=reorder_date_str,
     )
-    chart_col, status_col = st.columns([4.2, 1.3])
-    with chart_col:
-        st.plotly_chart(
-            fig_mc,
-            width="stretch",
-            key="chart_mc_combined_reorder",
-        )
-    with status_col:
-        st.markdown(
-            "<div style='padding-top:70px; font-size:0.8rem; color:#111111; line-height:1.55;'>"
-            "<div style='font-weight:700; margin-bottom:6px;'>Stock Timeline Status (Right Side)</div>"
-            + "".join(f"<div>• {item}</div>" for item in timeline_bullets)
-            + "</div>",
-            unsafe_allow_html=True,
-        )
+    st.plotly_chart(
+        fig_mc,
+        width="stretch",
+        key="chart_mc_combined_reorder",
+    )
