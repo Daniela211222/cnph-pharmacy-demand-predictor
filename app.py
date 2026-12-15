@@ -276,12 +276,12 @@ st.markdown(
             line-height: 1.25;
         }
         .date-teal {
-            color: #0b5ed7;
-            background-color: #eef5ff;
+            color: #111111;
+            background-color: #FFF8B6;
             font-weight: 700;
             padding: 1px 5px;
             border-radius: 4px;
-            border: 1px solid #bfd7fe;
+            border: 1px solid #FAC55B;
         }
     </style>
     """,
@@ -369,11 +369,11 @@ PATIENT_TYPE_OPTIONS = [
     "Outpatient",
 ]
 
-# High-contrast royal blue for date labels & trajectory over white and green bars
-DATE_LABEL_COLOR = "#0b5ed7"
-MINT_LINE_COLOR = "#0d6efd"
-TEAL_DARK_STROKE = "#084298"
-DATE_BADGE_BG = "#eef5ff"
+# Clean ink-on-cream combination readable over both white and dark green bars
+DATE_LABEL_COLOR = "#111111"
+MINT_LINE_COLOR = "#111111"
+TEAL_DARK_STROKE = "#111111"
+DATE_BADGE_BG = "#FFF8B6"
 
 
 def _date_text(text: str) -> str:
@@ -1252,7 +1252,7 @@ def build_combined_monte_carlo_reorder_chart(
     start_stock_date_str: str,
     reorder_date_str: str,
 ) -> tuple[go.Figure, list[str]]:
-    """Build unified chart with high-contrast blue (#0b5ed7) date labels, unclipped left ROP callout, and full legend."""
+    """Build unified chart with high-contrast cream-backed (#FFF8B6) dark-ink (#111111) date labels."""
     months_idx = np.arange(1, eff_months + 1)
     month_short_labels = [
         (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
@@ -1321,16 +1321,28 @@ def build_combined_monte_carlo_reorder_chart(
         go.Scatter(
             x=traj_x,
             y=traj_y,
-            mode="lines+markers+text",
+            mode="lines+markers",
             name="Monthly Stock Trajectory",
             line=dict(color=MINT_LINE_COLOR, width=3),
-            marker=dict(color=DATE_BADGE_BG, size=9, line=dict(color=DATE_LABEL_COLOR, width=1.8)),
-            text=traj_date_labels,
-            textposition="top center",
-            textfont=dict(size=10, color=DATE_LABEL_COLOR, family="Arial"),
+            marker=dict(color=DATE_BADGE_BG, size=9, line=dict(color=DATE_LABEL_COLOR, width=2)),
             hovertemplate="%{text}<extra></extra>",
+            text=traj_date_labels,
         )
     )
+
+    for px_val, py_val, lbl_txt in zip(traj_x, traj_y, traj_date_labels):
+        fig.add_annotation(
+            x=px_val,
+            y=py_val,
+            yshift=14,
+            text=f"<b>{lbl_txt}</b>",
+            showarrow=False,
+            bgcolor=DATE_BADGE_BG,
+            bordercolor="#FAC55B",
+            borderwidth=1,
+            font=dict(size=10, color=DATE_LABEL_COLOR),
+            xanchor="center",
+        )
 
     fig.add_trace(
         go.Scatter(
@@ -1385,7 +1397,7 @@ def build_combined_monte_carlo_reorder_chart(
     fig.update_layout(
         title=dict(
             text=(
-                f"Simulated <span style='color:{DATE_LABEL_COLOR};'>{window_label}</span> Demand Distribution & Monthly Reorder Points<br>"
+                f"Simulated <span style='background-color:{DATE_BADGE_BG}; color:{DATE_LABEL_COLOR}; padding:1px 5px;'>{window_label}</span> Demand Distribution & Monthly Reorder Points<br>"
                 f"<span style='font-size:12px; color:#52606d;'>Scenario Analysis: Demand Surge, Supply Delay, Stock Loss & Budget Constraints "
                 f"({chosen_code} — {med_name} · {selected_pt_type})</span>"
             ),
@@ -1432,7 +1444,7 @@ def build_combined_monte_carlo_reorder_chart(
     ]
     for lbl, val in zip(month_short_labels, rem_stock_by_month):
         timeline_bullets.append(
-            f"<span style='color:{DATE_LABEL_COLOR}; font-weight:700;'>●</span> {_date_text(lbl)}<span style='font-weight:600;'>: Stock ~{int(round(val)):,} units</span>"
+            f"<span style='color:#111111; font-weight:700;'>●</span> {_date_text(lbl)}<span style='font-weight:600;'>: Stock ~{int(round(val)):,} units</span>"
         )
     timeline_bullets.append(
         f"<span style='color:#dc3545; font-weight:700;'>▲</span> {_date_text(f'~{reorder_date_str}')}<span style='font-weight:600;'>: Reorder Triggered at {rop:,} units</span>"
