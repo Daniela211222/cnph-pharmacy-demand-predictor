@@ -889,7 +889,6 @@ def build_model_comparison_for_range(
     patient_filter: str = "All Patients",
     top_n: int = 10,
 ) -> pd.DataFrame:
-    """Build per-medicine forecast model comparison table for the selected prediction window."""
     rows = []
     for code, info in forecast_dict.items():
         if dosage_form_filter != "All Dosage Forms (Grouped)" and info["Dosage_Form"] != dosage_form_filter:
@@ -1228,7 +1227,10 @@ def build_combined_monte_carlo_reorder_chart(
     start_stock_date_str: str,
     reorder_date_str: str,
 ) -> tuple[go.Figure, list[str]]:
-    """Build unified chart: Demand Histogram + Monthly Stock Line + Reorder Point Callout + Status List."""
+    """Build unified chart with Mint (#7AE2CF) stock line, left-side ROP callout, and full legend."""
+    mint_color = "#7AE2CF"
+    mint_text_color = "#0b5c50"
+
     months_idx = np.arange(1, eff_months + 1)
     month_short_labels = [
         (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
@@ -1239,6 +1241,7 @@ def build_combined_monte_carlo_reorder_chart(
 
     demand_min = float(np.min(total_sim_demand)) if len(total_sim_demand) > 0 else 0.0
     demand_max = float(np.max(total_sim_demand)) if len(total_sim_demand) > 0 else 100.0
+    x_left_limit = min(max(0.0, demand_min * 0.9), float(rop) * 0.45)
     x_right_limit = max(demand_max * 1.05, float(starting_inv) * 1.15, float(rop) * 1.15, 100.0)
 
     if eff_months == 1:
@@ -1254,10 +1257,10 @@ def build_combined_monte_carlo_reorder_chart(
     top_stock_ref = max(float(starting_inv), float(rop), 1.0)
     y_upper_target = max_hist_y * 1.08
     stock_to_y = y_upper_target / top_stock_ref
-    traj_y = [max(max_hist_y * 0.12, s * stock_to_y) for s in rem_stock_by_month]
+    traj_y = [max(max_hist_y * 0.14, s * stock_to_y) for s in rem_stock_by_month]
 
-    rop_y = max(max_hist_y * 0.12, float(rop) * stock_to_y)
-    rop_x = min(x_right_limit * 0.96, float(rop))
+    rop_y = max(max_hist_y * 0.14, float(rop) * stock_to_y)
+    rop_x = float(rop)
     start_x = min(x_right_limit * 0.98, float(starting_inv))
 
     fig = go.Figure()
@@ -1293,11 +1296,11 @@ def build_combined_monte_carlo_reorder_chart(
             y=traj_y,
             mode="lines+markers+text",
             name="Monthly Stock Trajectory",
-            line=dict(color="#1d6fd6", width=2.5),
-            marker=dict(color="#1d6fd6", size=8),
+            line=dict(color=mint_color, width=3),
+            marker=dict(color=mint_color, size=9, line=dict(color="#0f5132", width=1)),
             text=[f"{lbl}: Stock ~{int(round(val)):,} units" for lbl, val in zip(month_short_labels, rem_stock_by_month)],
             textposition="top center",
-            textfont=dict(size=10, color="#1d6fd6", family="Arial"),
+            textfont=dict(size=10, color=mint_text_color, family="Arial"),
             hovertemplate="%{text}<extra></extra>",
         )
     )
@@ -1325,11 +1328,13 @@ def build_combined_monte_carlo_reorder_chart(
         xanchor="center",
     )
 
+    # Place red callout cleanly on the left side of the ROP line so it never covers the stock trajectory or right legend
     fig.add_annotation(
         x=rop_x,
-        y=rop_y,
-        xshift=95,
-        yshift=-14,
+        y=min(y_upper_target * 0.72, max(rop_y * 1.45, y_upper_target * 0.42)),
+        xshift=-12,
+        yshift=0,
+        xanchor="right",
         align="left",
         showarrow=True,
         arrowhead=2,
@@ -1362,7 +1367,7 @@ def build_combined_monte_carlo_reorder_chart(
         ),
         xaxis=dict(
             title=f"Simulated {window_label} Demand (Units)",
-            range=[max(0.0, demand_min * 0.9), x_right_limit],
+            range=[x_left_limit, x_right_limit],
             gridcolor="#e5e5e5",
             zerolinecolor="#111111",
             tickfont=dict(color="#111111"),
@@ -1394,11 +1399,18 @@ def build_combined_monte_carlo_reorder_chart(
     )
 
     timeline_bullets = [
-        f"{lbl}: Stock ~{int(round(val)):,} units"
-        for lbl, val in zip(month_short_labels, rem_stock_by_month)
+        f"<span style='color:#d4a017; font-weight:700;'>■</span> Starting Stock ({starting_inv:,} units) · {start_stock_date_str}"
     ]
-    timeline_bullets.append(f"~{reorder_date_str}: Reorder Triggered at {rop:,} units")
-    timeline_bullets.append(f"Reorder Level: {rop:,} units — Reorder Date: ~{reorder_date_str}")
+    for lbl, val in zip(month_short_labels, rem_stock_by_month):
+        timeline_bullets.append(
+            f"<span style='color:{mint_text_color}; font-weight:700;'>●</span> {lbl}: Stock ~{int(round(val)):,} units"
+        )
+    timeline_bullets.append(
+        f"<span style='color:#dc3545; font-weight:700;'>▲</span> ~{reorder_date_str}: Reorder Triggered at {rop:,} units"
+    )
+    timeline_bullets.append(
+        f"<span style='color:#dc3545; font-weight:700;'>●</span> Reorder Level: {rop:,} units — Reorder Date: ~{reorder_date_str}"
+    )
 
     return fig, timeline_bullets
 
@@ -2267,7 +2279,7 @@ with tab3:
         unsafe_allow_html=True,
     )
 
-    fig_mc, _ = build_combined_monte_carlo_reorder_chart(
+    fig_mc, timeline_bullets = build_combined_monte_carlo_reorder_chart(
         total_sim_demand=total_sim_demand,
         window_label=window_label,
         chosen_code=chosen_code,
@@ -2281,8 +2293,18 @@ with tab3:
         start_stock_date_str=start_stock_date_str,
         reorder_date_str=reorder_date_str,
     )
-    st.plotly_chart(
-        fig_mc,
-        width="stretch",
-        key="chart_mc_combined_reorder",
-    )
+    chart_col, status_col = st.columns([4.2, 1.3])
+    with chart_col:
+        st.plotly_chart(
+            fig_mc,
+            width="stretch",
+            key="chart_mc_combined_reorder",
+        )
+    with status_col:
+        st.markdown(
+            "<div style='padding-top:70px; font-size:0.8rem; color:#111111; line-height:1.55;'>"
+            "<div style='font-weight:700; margin-bottom:6px;'>Stock Timeline Status (Right Side)</div>"
+            + "".join(f"<div>{item}</div>" for item in timeline_bullets)
+            + "</div>",
+            unsafe_allow_html=True,
+        )
