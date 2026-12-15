@@ -276,9 +276,9 @@ st.markdown(
             line-height: 1.25;
         }
         .date-teal {
-            color: #7AE2CF;
+            color: #70FFD2;
             font-weight: 800;
-            -webkit-text-stroke: 0.4px #20655F;
+            -webkit-text-stroke: 0.45px #20655F;
         }
     </style>
     """,
@@ -366,8 +366,8 @@ PATIENT_TYPE_OPTIONS = [
     "Outpatient",
 ]
 
-DATE_LABEL_COLOR = "#7AE2CF"
-MINT_LINE_COLOR = "#7AE2CF"
+DATE_LABEL_COLOR = "#70FFD2"
+MINT_LINE_COLOR = "#70FFD2"
 TEAL_DARK_STROKE = "#20655F"
 
 
@@ -1247,7 +1247,7 @@ def build_combined_monte_carlo_reorder_chart(
     start_stock_date_str: str,
     reorder_date_str: str,
 ) -> tuple[go.Figure, list[str]]:
-    """Build unified chart with Teal (#7AE2CF) stock line & labels, unclipped left ROP callout, and full legend."""
+    """Build unified chart with #70FFD2 date labels/trajectory, unclipped left ROP callout, and full legend."""
     months_idx = np.arange(1, eff_months + 1)
     month_short_labels = [
         (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
@@ -1307,7 +1307,7 @@ def build_combined_monte_carlo_reorder_chart(
         name=f"Starting Stock ({starting_inv:,} units) · {start_stock_date_str}",
     )
 
-    traj_plain_labels = [
+    traj_date_labels = [
         f"{lbl}: Stock ~{int(round(val)):,} units"
         for lbl, val in zip(month_short_labels, rem_stock_by_month)
     ]
@@ -1320,9 +1320,9 @@ def build_combined_monte_carlo_reorder_chart(
             name="Monthly Stock Trajectory",
             line=dict(color=MINT_LINE_COLOR, width=3),
             marker=dict(color=MINT_LINE_COLOR, size=9, line=dict(color=TEAL_DARK_STROKE, width=1.4)),
-            text=traj_plain_labels,
+            text=traj_date_labels,
             textposition="top center",
-            textfont=dict(size=10, color=TEAL_DARK_STROKE, family="Arial"),
+            textfont=dict(size=10, color=DATE_LABEL_COLOR, family="Arial"),
             hovertemplate="%{text}<extra></extra>",
         )
     )
@@ -1341,7 +1341,10 @@ def build_combined_monte_carlo_reorder_chart(
     fig.add_annotation(
         x=start_x,
         y=y_upper_target * 0.94,
-        text=f"<b>Starting Stock ({starting_inv:,} units) · {start_stock_date_str}</b>",
+        text=(
+            f"<span style='color:#111111;'><b>Starting Stock ({starting_inv:,} units) · </b></span>"
+            f"<span style='color:{DATE_LABEL_COLOR};'><b>{start_stock_date_str}</b></span>"
+        ),
         showarrow=False,
         bgcolor="#ffe58f",
         bordercolor="#d4b106",
@@ -1368,7 +1371,7 @@ def build_combined_monte_carlo_reorder_chart(
         font=dict(size=10, color="#ffffff"),
         text=(
             f"<b>ESTIMATED REORDER POINT:</b><br>"
-            f"<b>~{reorder_date_str}</b><br>"
+            f"<span style='color:{DATE_LABEL_COLOR};'><b>~{reorder_date_str}</b></span><br>"
             f"Stock drops to {rop:,} units<br>"
             f"▲ REORDER TRIGGERED"
         ),
@@ -1377,7 +1380,7 @@ def build_combined_monte_carlo_reorder_chart(
     fig.update_layout(
         title=dict(
             text=(
-                f"Simulated {window_label} Demand Distribution & Monthly Reorder Points<br>"
+                f"Simulated <span style='color:{DATE_LABEL_COLOR};'>{window_label}</span> Demand Distribution & Monthly Reorder Points<br>"
                 f"<span style='font-size:12px; color:#52606d;'>Scenario Analysis: Demand Surge, Supply Delay, Stock Loss & Budget Constraints "
                 f"({chosen_code} — {med_name} · {selected_pt_type})</span>"
             ),
@@ -1487,7 +1490,7 @@ def style_chart_theme(
     date_x_axis: bool = False,
 ) -> go.Figure:
     safe_y = max(-2.0, min(3.0, float(title_y)))
-    x_tick_color = TEAL_DARK_STROKE if date_x_axis else "#111111"
+    x_tick_color = DATE_LABEL_COLOR if date_x_axis else "#111111"
     fig.update_layout(
         height=height,
         paper_bgcolor="#ffffff",
