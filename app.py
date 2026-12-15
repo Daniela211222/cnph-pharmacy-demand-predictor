@@ -361,11 +361,12 @@ PATIENT_TYPE_OPTIONS = [
     "Outpatient",
 ]
 
-# Chart-only pill styling (#FFF8B6 fill with #111111 ink) + Blue trajectory line/markers
+# Blue trajectory line/markers + Blue pill (#0d6efd) with white text (#ffffff) on trajectory labels
 DATE_LABEL_COLOR = "#111111"
 MINT_LINE_COLOR = "#0d6efd"
 TEAL_DARK_STROKE = "#0b5ed7"
-DATE_BADGE_BG = "#FFF8B6"
+DATE_BADGE_BG = "#0d6efd"
+TRAJ_LABEL_TEXT_COLOR = "#ffffff"
 
 
 def _date_text(text: str) -> str:
@@ -1244,7 +1245,7 @@ def build_combined_monte_carlo_reorder_chart(
     start_stock_date_str: str,
     reorder_date_str: str,
 ) -> tuple[go.Figure, list[str]]:
-    """Build unified chart with blue (#0d6efd) Monthly Stock Trajectory and cream-backed (#FFF8B6) labels."""
+    """Build unified chart with blue (#0d6efd) Monthly Stock Trajectory & white-ink blue-pill labels."""
     months_idx = np.arange(1, eff_months + 1)
     month_short_labels = [
         (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
@@ -1330,9 +1331,9 @@ def build_combined_monte_carlo_reorder_chart(
             text=f"<b>{lbl_txt}</b>",
             showarrow=False,
             bgcolor=DATE_BADGE_BG,
-            bordercolor=MINT_LINE_COLOR,
+            bordercolor=TEAL_DARK_STROKE,
             borderwidth=1.2,
-            font=dict(size=10, color=DATE_LABEL_COLOR),
+            font=dict(size=10, color=TRAJ_LABEL_TEXT_COLOR),
             xanchor="center",
         )
 
