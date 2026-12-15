@@ -361,10 +361,10 @@ PATIENT_TYPE_OPTIONS = [
     "Outpatient",
 ]
 
-# Chart-only pill styling (#FFF8B6 fill with #111111 ink)
+# Chart-only pill styling (#FFF8B6 fill with #111111 ink) + Blue trajectory line/markers
 DATE_LABEL_COLOR = "#111111"
-MINT_LINE_COLOR = "#111111"
-TEAL_DARK_STROKE = "#111111"
+MINT_LINE_COLOR = "#0d6efd"
+TEAL_DARK_STROKE = "#0b5ed7"
 DATE_BADGE_BG = "#FFF8B6"
 
 
@@ -1244,7 +1244,7 @@ def build_combined_monte_carlo_reorder_chart(
     start_stock_date_str: str,
     reorder_date_str: str,
 ) -> tuple[go.Figure, list[str]]:
-    """Build unified chart with cream-backed (#FFF8B6) dark-ink (#111111) labels only on chart labels."""
+    """Build unified chart with blue (#0d6efd) Monthly Stock Trajectory and cream-backed (#FFF8B6) labels."""
     months_idx = np.arange(1, eff_months + 1)
     month_short_labels = [
         (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
@@ -1316,7 +1316,7 @@ def build_combined_monte_carlo_reorder_chart(
             mode="lines+markers",
             name="Monthly Stock Trajectory",
             line=dict(color=MINT_LINE_COLOR, width=3),
-            marker=dict(color=DATE_BADGE_BG, size=9, line=dict(color=DATE_LABEL_COLOR, width=2)),
+            marker=dict(color=DATE_BADGE_BG, size=9, line=dict(color=TEAL_DARK_STROKE, width=2.5)),
             hovertemplate="%{text}<extra></extra>",
             text=traj_date_labels,
         )
@@ -1330,8 +1330,8 @@ def build_combined_monte_carlo_reorder_chart(
             text=f"<b>{lbl_txt}</b>",
             showarrow=False,
             bgcolor=DATE_BADGE_BG,
-            bordercolor="#FAC55B",
-            borderwidth=1,
+            bordercolor=MINT_LINE_COLOR,
+            borderwidth=1.2,
             font=dict(size=10, color=DATE_LABEL_COLOR),
             xanchor="center",
         )
@@ -1436,7 +1436,7 @@ def build_combined_monte_carlo_reorder_chart(
     ]
     for lbl, val in zip(month_short_labels, rem_stock_by_month):
         timeline_bullets.append(
-            f"<span style='color:#111111; font-weight:700;'>●</span> {lbl}<span style='font-weight:600;'>: Stock ~{int(round(val)):,} units</span>"
+            f"<span style='color:{MINT_LINE_COLOR}; font-weight:700;'>●</span> {lbl}<span style='font-weight:600;'>: Stock ~{int(round(val)):,} units</span>"
         )
     timeline_bullets.append(
         f"<span style='color:#dc3545; font-weight:700;'>▲</span> ~{reorder_date_str}<span style='font-weight:600;'>: Reorder Triggered at {rop:,} units</span>"
