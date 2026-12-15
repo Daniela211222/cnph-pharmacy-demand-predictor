@@ -276,12 +276,12 @@ st.markdown(
             line-height: 1.25;
         }
         .date-teal {
-            color: #14534E;
-            background-color: #E6F7F4;
+            color: #0b5ed7;
+            background-color: #eef5ff;
             font-weight: 700;
             padding: 1px 5px;
             border-radius: 4px;
-            border: 1px solid #B7E4DC;
+            border: 1px solid #bfd7fe;
         }
     </style>
     """,
@@ -369,11 +369,11 @@ PATIENT_TYPE_OPTIONS = [
     "Outpatient",
 ]
 
-# Comfortable high-contrast teal palette for white surfaces
-DATE_LABEL_COLOR = "#14534E"
-MINT_LINE_COLOR = "#20655F"
-TEAL_DARK_STROKE = "#0f5132"
-DATE_BADGE_BG = "#E6F7F4"
+# High-contrast royal blue for date labels & trajectory over white and green bars
+DATE_LABEL_COLOR = "#0b5ed7"
+MINT_LINE_COLOR = "#0d6efd"
+TEAL_DARK_STROKE = "#084298"
+DATE_BADGE_BG = "#eef5ff"
 
 
 def _date_text(text: str) -> str:
@@ -1252,7 +1252,7 @@ def build_combined_monte_carlo_reorder_chart(
     start_stock_date_str: str,
     reorder_date_str: str,
 ) -> tuple[go.Figure, list[str]]:
-    """Build unified chart with high-contrast forest-teal (#14534E) date labels, unclipped left ROP callout, and full legend."""
+    """Build unified chart with high-contrast blue (#0b5ed7) date labels, unclipped left ROP callout, and full legend."""
     months_idx = np.arange(1, eff_months + 1)
     month_short_labels = [
         (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
