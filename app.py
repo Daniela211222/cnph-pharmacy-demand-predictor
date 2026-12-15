@@ -275,14 +275,6 @@ st.markdown(
             margin: 10px 0 10px 0;
             line-height: 1.25;
         }
-        .date-teal {
-            color: #111111;
-            background-color: #FFF8B6;
-            font-weight: 700;
-            padding: 1px 5px;
-            border-radius: 4px;
-            border: 1px solid #FAC55B;
-        }
     </style>
     """,
     unsafe_allow_html=True,
@@ -369,7 +361,7 @@ PATIENT_TYPE_OPTIONS = [
     "Outpatient",
 ]
 
-# Clean ink-on-cream combination readable over both white and dark green bars
+# Chart-only pill styling (#FFF8B6 fill with #111111 ink)
 DATE_LABEL_COLOR = "#111111"
 MINT_LINE_COLOR = "#111111"
 TEAL_DARK_STROKE = "#111111"
@@ -377,7 +369,7 @@ DATE_BADGE_BG = "#FFF8B6"
 
 
 def _date_text(text: str) -> str:
-    return f"<span class='date-teal'>{text}</span>"
+    return text
 
 
 def _clean_text_series(series: pd.Series, fallback: str = "UNSPECIFIED") -> pd.Series:
@@ -1252,7 +1244,7 @@ def build_combined_monte_carlo_reorder_chart(
     start_stock_date_str: str,
     reorder_date_str: str,
 ) -> tuple[go.Figure, list[str]]:
-    """Build unified chart with high-contrast cream-backed (#FFF8B6) dark-ink (#111111) date labels."""
+    """Build unified chart with cream-backed (#FFF8B6) dark-ink (#111111) labels only on chart labels."""
     months_idx = np.arange(1, eff_months + 1)
     month_short_labels = [
         (start_period + (i - 1)).to_timestamp(how="start").strftime("%b %Y")
@@ -1397,7 +1389,7 @@ def build_combined_monte_carlo_reorder_chart(
     fig.update_layout(
         title=dict(
             text=(
-                f"Simulated <span style='background-color:{DATE_BADGE_BG}; color:{DATE_LABEL_COLOR}; padding:1px 5px;'>{window_label}</span> Demand Distribution & Monthly Reorder Points<br>"
+                f"Simulated {window_label} Demand Distribution & Monthly Reorder Points<br>"
                 f"<span style='font-size:12px; color:#52606d;'>Scenario Analysis: Demand Surge, Supply Delay, Stock Loss & Budget Constraints "
                 f"({chosen_code} — {med_name} · {selected_pt_type})</span>"
             ),
@@ -1440,17 +1432,17 @@ def build_combined_monte_carlo_reorder_chart(
     )
 
     timeline_bullets = [
-        f"<span style='color:#d4a017; font-weight:700;'>■</span> Starting Stock ({starting_inv:,} units) · {_date_text(start_stock_date_str)}"
+        f"<span style='color:#d4a017; font-weight:700;'>■</span> Starting Stock ({starting_inv:,} units) · {start_stock_date_str}"
     ]
     for lbl, val in zip(month_short_labels, rem_stock_by_month):
         timeline_bullets.append(
-            f"<span style='color:#111111; font-weight:700;'>●</span> {_date_text(lbl)}<span style='font-weight:600;'>: Stock ~{int(round(val)):,} units</span>"
+            f"<span style='color:#111111; font-weight:700;'>●</span> {lbl}<span style='font-weight:600;'>: Stock ~{int(round(val)):,} units</span>"
         )
     timeline_bullets.append(
-        f"<span style='color:#dc3545; font-weight:700;'>▲</span> {_date_text(f'~{reorder_date_str}')}<span style='font-weight:600;'>: Reorder Triggered at {rop:,} units</span>"
+        f"<span style='color:#dc3545; font-weight:700;'>▲</span> ~{reorder_date_str}<span style='font-weight:600;'>: Reorder Triggered at {rop:,} units</span>"
     )
     timeline_bullets.append(
-        f"<span style='color:#dc3545; font-weight:700;'>●</span> Reorder Level: {rop:,} units — Reorder Date: {_date_text(f'~{reorder_date_str}')}"
+        f"<span style='color:#dc3545; font-weight:700;'>●</span> Reorder Level: {rop:,} units — Reorder Date: ~{reorder_date_str}"
     )
 
     return fig, timeline_bullets
@@ -1507,7 +1499,6 @@ def style_chart_theme(
     date_x_axis: bool = False,
 ) -> go.Figure:
     safe_y = max(-2.0, min(3.0, float(title_y)))
-    x_tick_color = DATE_LABEL_COLOR if date_x_axis else "#111111"
     fig.update_layout(
         height=height,
         paper_bgcolor="#ffffff",
@@ -1518,7 +1509,7 @@ def style_chart_theme(
         xaxis=dict(
             gridcolor="#e5e5e5",
             zerolinecolor="#111111",
-            tickfont=dict(color=x_tick_color),
+            tickfont=dict(color="#111111"),
             title_font=dict(color="#111111"),
         ),
         yaxis=dict(
